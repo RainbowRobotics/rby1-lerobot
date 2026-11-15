@@ -43,6 +43,15 @@ from typing import Any, Callable
 
 import numpy as np
 
+from .constants import (
+    WB_ARM_TARGET_GAINS,
+    WB_JOINT_LIMITS,
+    WB_NULLSPACE_WEIGHT,
+    WB_STIFFNESS,
+    WB_TORQUE_LIMIT,
+    WB_TORSO_TARGET_GAINS,
+)
+
 logger = logging.getLogger(__name__)
 
 FORMAT = "rby1-lerobot-profile"
@@ -107,6 +116,7 @@ FEATURE_FIELDS = frozenset(
         "use_velocity",
         "use_torque",
         "use_ft_sensor",
+        "use_head",
         "action_mode",
     }
 )
@@ -649,6 +659,19 @@ _NEW_FIELD_DEFAULTS: dict[str, Any] = {
     "joint_impedance_right_arm_stiffness": None,
     "joint_impedance_left_arm_stiffness": None,
     "joint_impedance_torso_damping_ratio": None,
+    "use_head": False,
+    "wb_stiffness": WB_STIFFNESS,
+    "wb_torque_limit": WB_TORQUE_LIMIT,
+    "wb_damping_ratio": None,
+    "wb_joint_limits": {name: list(limits) for name, limits in WB_JOINT_LIMITS.items()},
+    "wb_torso_target_gains": list(WB_TORSO_TARGET_GAINS),
+    "wb_arm_target_gains": list(WB_ARM_TARGET_GAINS),
+    "wb_nullspace_weight": WB_NULLSPACE_WEIGHT,
+    "wb_nullspace_stiffness": 0.2,
+    "wb_nullspace_damping": 0.2,
+    "wb_hold_time": 0.5,
+    "mobile_base_linear_acceleration_limit": None,
+    "mobile_base_angular_acceleration_limit": None,
 }
 
 
