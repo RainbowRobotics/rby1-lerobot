@@ -130,6 +130,8 @@ RECORDED_ONLY_FIELDS = frozenset(
         "address",
         "connect_timeout_sec",
         "move_to_ready_on_connect",
+        "ready_on_record_reset",
+        "record_reset_gripper_wait",
         "model",
         "version",
         "profile_out",
@@ -672,6 +674,9 @@ _NEW_FIELD_DEFAULTS: dict[str, Any] = {
     "wb_hold_time": 0.5,
     "mobile_base_linear_acceleration_limit": None,
     "mobile_base_angular_acceleration_limit": None,
+    "gripper_max_open": 1.0,
+    "ready_on_record_reset": False,
+    "record_reset_gripper_wait": 0.5,
 }
 
 

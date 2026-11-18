@@ -182,9 +182,13 @@ def test_pid_gains_are_read_while_the_control_manager_is_idle(tmp_path) -> None:
         robot.disconnect()
 
 
+@pytest.mark.parametrize("power", ["1", "0"], ids=["powered", "a-rail-is-off"])
 @pytest.mark.parametrize("busy_polls", [0, 5], ids=["idle", "command-executing"])
-def test_an_enabled_control_manager_is_disabled_to_read_the_pid_gains(tmp_path, monkeypatch, busy_polls) -> None:
+def test_an_enabled_control_manager_is_disabled_to_read_the_pid_gains(
+    tmp_path, monkeypatch, busy_polls, power
+) -> None:
     """Left enabled by an earlier client (possibly mid-command): connect brings it to Idle first."""
+    monkeypatch.setenv("RBY1_FAKE_POWER", power)
     monkeypatch.setenv("RBY1_FAKE_CM_ENABLED", "1")
     monkeypatch.setenv("RBY1_FAKE_CM_BUSY_POLLS", str(busy_polls))
     rby.CALL_LOG.clear()
@@ -201,6 +205,7 @@ def test_an_enabled_control_manager_is_disabled_to_read_the_pid_gains(tmp_path, 
 
 
 def test_pid_gains_are_not_requested_when_the_control_manager_stays_enabled(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("RBY1_FAKE_POWER", "1")
     monkeypatch.setenv("RBY1_FAKE_CM_ENABLED", "1")
     monkeypatch.setattr(rby.FakeRobot, "disable_control_manager", lambda self: False)
     path = tmp_path / "p.json"
@@ -220,6 +225,7 @@ def test_resumed_recording_keeps_the_pid_gains_it_could_not_read(tmp_path, monke
     path = tmp_path / "p.json"
     _connect(profile_out=str(path)).disconnect()
     recorded = _recorded_pid_gains(path)
+    monkeypatch.setenv("RBY1_FAKE_POWER", "1")
     monkeypatch.setenv("RBY1_FAKE_CM_ENABLED", "1")
     monkeypatch.setattr(rby.FakeRobot, "disable_control_manager", lambda self: False)
     robot = _connect(profile_out=str(path))
