@@ -179,18 +179,21 @@ class Rby1Config(RobotConfig):
     # The arm is stiff and its compliance comes from the torque limit: the
     # limit bounds the impedance torque only (gravity compensation is added
     # on top), so it is the most a joint pushes back when it is held away
-    # from its target. arm_4..6 need 8 Nm to follow the target at all (the
-    # wrist roll does not move with 4 Nm). The torso torque limits are the
-    # joint effort limits of the robot's URDF.
+    # from its target. arm_4..5 need 8 Nm and arm_6 4 Nm to follow the target
+    # at all (about twice their friction). arm_6 values are in real N·m and
+    # need a core with the corrected arm_6 torque constant (0.0414 N·m/A); an
+    # older core reports and commands arm_6 torque at twice the real value, so
+    # there they act as half (148 -> 74 N·m/rad, 4 -> 2 N·m). The torso torque
+    # limits are the joint effort limits of the robot's URDF.
     joint_impedance_torso_stiffness: List[float] = field(default_factory=lambda: [400.0] * 6)
     joint_impedance_torso_torque_limit: List[float] = field(
         default_factory=lambda: [270.0, 270.0, 270.0, 120.0, 120.0, 120.0]
     )
     joint_impedance_arm_stiffness: List[float] = field(
-        default_factory=lambda: [1075.0, 990.0, 580.0, 265.0, 190.0, 205.0, 300.0]
+        default_factory=lambda: [1075.0, 990.0, 580.0, 265.0, 190.0, 205.0, 148.0]
     )
     joint_impedance_arm_torque_limit: List[float] = field(
-        default_factory=lambda: [30.0, 30.0, 25.0, 18.0, 8.0, 8.0, 8.0]
+        default_factory=lambda: [30.0, 30.0, 25.0, 18.0, 8.0, 8.0, 4.0]
     )
 
     # Damping ratio zeta (> 0) applied to all joints. The RB-Y1 controller
@@ -249,10 +252,10 @@ class Rby1Config(RobotConfig):
     # Joint stiffness and torque limit: the same values as joint impedance
     # (joint_impedance_arm_stiffness / _torque_limit above).
     ee_arm_stiffness: List[float] = field(
-        default_factory=lambda: [1075.0, 990.0, 580.0, 265.0, 190.0, 205.0, 300.0]
+        default_factory=lambda: [1075.0, 990.0, 580.0, 265.0, 190.0, 205.0, 148.0]
     )
     ee_arm_torque_limit: List[float] = field(
-        default_factory=lambda: [30.0, 30.0, 25.0, 18.0, 8.0, 8.0, 8.0]
+        default_factory=lambda: [30.0, 30.0, 25.0, 18.0, 8.0, 8.0, 4.0]
     )
     ee_arm_damping_ratio: float = 1.0
     ee_arm_target_gains: Tuple[float, float, float, float] = ARM_TARGET_GAINS
