@@ -1,7 +1,12 @@
-"""Asynchronous ZMQ rollout with explicit policy feature schema support."""
+"""Asynchronous ZMQ rollout with explicit policy feature schema and s/f controls."""
 import logging
+import os
+import select
+import sys
+import termios
 import threading
 import time
+import tty
 from collections import deque
 from queue import Empty, Full, Queue
 from typing import Any
@@ -65,8 +70,13 @@ class ZMQRollout:
         self._has_sent_action = False
         self._base_held = False
         self.action_queue: deque[TimedAction] = deque()
-        self.action_lock = threading.Lock()
-        self.remote_observation_queue: Queue[tuple[TimedObservation, dict[str, Any]]] = Queue(maxsize=1)
+        self.action_lock = threading.RLock()
+        self._generation = 0
+        self._paused = False
+        self._ready_succeeded = False
+        self._terminal_fd: int | None = None
+        self._terminal_attrs: list | None = None
+        self.remote_observation_queue: Queue[tuple[int, TimedObservation, dict[str, Any]]] = Queue(maxsize=1)
         self.latest_action = -1
         self.action_chunk_size = -1
         self.must_go = threading.Event()
@@ -77,6 +87,96 @@ class ZMQRollout:
 
     def dispatch_allowed(self) -> bool:
         return not self.shutdown_event.is_set() and self.worker_error is None
+
+    def _accept_generation(self, generation: int) -> bool:
+        with self.action_lock:
+            return self.dispatch_allowed() and not self._paused and generation == self._generation
+
+    def _invalidate_policy(self, *, paused: bool) -> None:
+        """Control thread only: discard all work belonging to the old generation."""
+        with self.action_lock:
+            self._generation += 1
+            self._paused = paused
+            self.action_queue.clear()
+            self._active_action = None
+            self.action_chunk_size = -1
+            self.interpolator.reset()
+            while True:
+                try:
+                    self.remote_observation_queue.get_nowait()
+                except Empty:
+                    break
+            if paused:
+                self.must_go.clear()
+            else:
+                self.must_go.set()
+
+    def _pause_and_ready(self) -> None:
+        """Move on the control thread, never concurrently with policy send_action."""
+        if self._paused and self._ready_succeeded:
+            return
+        self._invalidate_policy(paused=True)
+        self._ready_succeeded = False
+        logger.info("Paused: discarded policy actions, observations and interpolation")
+        try:
+            self._hold_mobile_base()
+            ready = getattr(self.robot, "move_to_ready_pose", None)
+            if not callable(ready):
+                raise RuntimeError("Robot does not expose move_to_ready_pose()")
+            logger.info("Moving to robot ready pose")
+            result = ready()
+            if result is False:
+                raise RuntimeError("Robot reported ready-pose failure")
+            self._ready_succeeded = True
+            logger.info("Ready pose returned; paused. Press 'f' to resume")
+        except Exception:
+            logger.exception("Ready-pose transition failed; staying paused. Press 's' to retry")
+
+    def _resume_from_pause(self) -> None:
+        if not self._paused:
+            return
+        if not self._ready_succeeded:
+            logger.warning("Resume blocked: ready-pose transition did not succeed")
+            return
+        self._invalidate_policy(paused=False)
+        self._ready_succeeded = False
+        logger.info("Resumed: requesting a fresh observation/action chunk")
+
+    def _enable_keyboard(self) -> None:
+        if not sys.stdin.isatty():
+            logger.info("No interactive terminal; keyboard pause/resume disabled")
+            return
+        fd = sys.stdin.fileno()
+        self._terminal_attrs = termios.tcgetattr(fd)
+        self._terminal_fd = fd
+        tty.setcbreak(fd)
+        logger.info("Keyboard: 's'=pause/ready pose, 'f'=resume, Ctrl+C=stop")
+
+    def _restore_keyboard(self) -> None:
+        if self._terminal_fd is not None and self._terminal_attrs is not None:
+            try:
+                termios.tcsetattr(self._terminal_fd, termios.TCSADRAIN, self._terminal_attrs)
+            except OSError:
+                logger.exception("Could not restore terminal settings")
+            finally:
+                self._terminal_fd = None
+                self._terminal_attrs = None
+
+    def _poll_keyboard(self) -> None:
+        fd = self._terminal_fd
+        if fd is None or not select.select([fd], [], [], 0)[0]:
+            return
+        data = os.read(fd, 64)
+        if not data:
+            self._restore_keyboard()
+            return
+        for key in data.decode(errors="ignore").lower():
+            if not self.dispatch_allowed():
+                return
+            if key == "s":
+                self._pause_and_ready()
+            elif key == "f":
+                self._resume_from_pause()
 
     def _action_queue_size(self) -> int:
         with self.action_lock:
@@ -92,8 +192,6 @@ class ZMQRollout:
         """Preserve legacy overlap aggregation, but never discard initial steps 0..4."""
         with self.action_lock:
             existing = {a.timestep: a.action for a in self.action_queue}
-            # Only protect guard steps that already exist. In-flight actions are
-            # protected too (especially if interpolation is enabled).
             active_step = self._active_action.timestep if self._active_action is not None else -1
             last = max(self.latest_action, active_step)
             guard_until = last + self.cfg.guard_steps if last >= 0 else -1
@@ -107,20 +205,20 @@ class ZMQRollout:
                     action = TimedAction(timestamp=action.timestamp, timestep=action.timestep,
                                          action=self.cfg.aggregate_fn(existing[action.timestep], action.action))
                 merged.append(action)
-            # Keep unconsumed old actions if an unusually stale reply supplies no replacement.
             if not merged:
                 merged = [a for a in self.action_queue if a.timestep > last]
             self.action_queue = deque(sorted(merged, key=lambda a: a.timestep))
 
     def _publish_latest_observation(self, observation: TimedObservation, payload: dict[str, Any]) -> None:
+        item = (self._generation, observation, payload)
         try:
-            self.remote_observation_queue.put_nowait((observation, payload))
+            self.remote_observation_queue.put_nowait(item)
         except Full:
             try:
                 self.remote_observation_queue.get_nowait()
             except Empty:
                 pass
-            self.remote_observation_queue.put_nowait((observation, payload))
+            self.remote_observation_queue.put_nowait(item)
 
     def _capture_observation(self) -> None:
         raw = self.robot.get_observation()
@@ -145,14 +243,27 @@ class ZMQRollout:
             client = ZMQClient(self.cfg.server_address, self.cfg.zmq_timeout_ms)
             while not self.shutdown_event.is_set():
                 try:
-                    observation, payload = self.remote_observation_queue.get(timeout=0.1)
+                    generation, observation, payload = self.remote_observation_queue.get(timeout=0.1)
                 except Empty:
                     continue
+                if not self._accept_generation(generation):
+                    continue
                 started = time.perf_counter()
-                response = client.get_action(payload)
+                try:
+                    response = client.get_action(payload, cancelled=lambda: not self._accept_generation(generation))
+                except Exception:
+                    if self._accept_generation(generation):
+                        raise
+                    # Only the socket owner may close and recreate the REQ socket.
+                    client.close()
+                    client = None
+                    if self.shutdown_event.is_set():
+                        break
+                    client = ZMQClient(self.cfg.server_address, self.cfg.zmq_timeout_ms)
+                    continue
                 elapsed_ms = (time.perf_counter() - started) * 1000.0
-                if self.shutdown_event.is_set():
-                    break
+                if not self._accept_generation(generation):
+                    continue
                 assert self.writer is not None
                 self.writer.raw_action(timestamp=time.time(), request_time_ms=elapsed_ms,
                                        observation_timestamp=observation.timestamp,
@@ -162,10 +273,12 @@ class ZMQRollout:
                                                        environment_dt=self.cfg.environment_dt,
                                                        client_device=self.cfg.client_device)
                 if actions:
-                    self._merge_actions(actions)
                     with self.action_lock:
+                        if not self._accept_generation(generation):
+                            continue
+                        self._merge_actions(actions)
                         self.action_chunk_size = max(self.action_chunk_size, len(actions))
-                    self.must_go.set()
+                        self.must_go.set()
                     logger.debug("ZMQ: received %d actions for observation #%d (%.1fms)",
                                  len(actions), observation.timestep, elapsed_ms)
         except Exception as exc:
@@ -177,12 +290,7 @@ class ZMQRollout:
                 client.close()
 
     def _hold_mobile_base(self) -> None:
-        """Safety exception to no-hold default: stop a moving base on starvation/stop.
-
-        Wholebody driver hold() preserves last pose and sends zero base velocity.
-        Called only by control thread, never before the first action. Not an
-        automatic return-to-ready or joint-only position-hold feature.
-        """
+        """Stop a moving base on starvation/stop; called only by control thread."""
         if not self.adapter.mobile_action or not self._has_sent_action or self._base_held:
             return
         self.robot.hold()
@@ -190,7 +298,7 @@ class ZMQRollout:
         logger.warning("Mobile base hold: no fresh policy action or rollout stopping")
 
     def _dispatch(self, timer: CycleTimer) -> bool:
-        if not self.dispatch_allowed():
+        if self._paused or not self.dispatch_allowed():
             self.interpolator.reset()
             return False
         if self.interpolator.needs_new_action():
@@ -248,8 +356,6 @@ class ZMQRollout:
         from lerobot.robots.utils import check_control_rate
         try:
             self.robot = make_robot_from_config(self.cfg.robot)
-            # RB-Y1 feature properties are config-derived; reject mismatches
-            # before connect() can move the robot to its ready pose.
             if self.adapter.explicit_schema:
                 self.adapter.validate_robot(self.robot)
                 if not ping_server(self.cfg.server_address, self.cfg.zmq_timeout_ms):
@@ -271,7 +377,14 @@ class ZMQRollout:
             logger.info("Control loop started: %g policy Hz, %g command Hz", self.cfg.fps,
                         self.cfg.fps*self.cfg.interpolation_multiplier)
             try:
+                self._enable_keyboard()
                 while self.dispatch_allowed():
+                    self._poll_keyboard()
+                    if self._paused:
+                        self.shutdown_event.wait(0.02)
+                        continue
+                    if not self.dispatch_allowed():
+                        break
                     new_cycle = self.interpolator.needs_new_action()
                     timer.tick(new_cycle=new_cycle)
                     with timer.section("action"):
@@ -283,6 +396,7 @@ class ZMQRollout:
                         self.writer.check()
                     timer.wait()
             finally:
+                self._restore_keyboard()
                 timer.log_run_summary()
             if self.worker_error is not None:
                 raise RuntimeError("ZMQ inference worker failed") from self.worker_error
@@ -294,7 +408,6 @@ class ZMQRollout:
         try:
             if self.robot is not None and self.robot.is_connected:
                 try:
-                    # Stop base before waiting on a potentially blocked network worker.
                     try:
                         self._hold_mobile_base()
                     except Exception:

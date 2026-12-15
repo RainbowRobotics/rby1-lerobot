@@ -7,7 +7,7 @@ import torch
 from lerobot.robots.config import RobotConfig
 
 AGGREGATE_FUNCTIONS: dict[str, Callable[[torch.Tensor, torch.Tensor], torch.Tensor]] = {
-    "weighted_average": lambda old, new: 0.3 * old + 0.7 * new,
+    "weighted_average": lambda old, new: 0.2 * old + 0.8 * new,
     "latest_only": lambda old, new: new,
     "average": lambda old, new: 0.5 * old + 0.5 * new,
     "conservative": lambda old, new: 0.7 * old + 0.3 * new,
@@ -41,9 +41,9 @@ class RobotClientConfig:
 
     fps: int = 30
     actions_per_chunk: int = 50  # Legacy field; does not truncate server response.
-    chunk_size_threshold: float = 0.5
+    chunk_size_threshold: float = 0.8
     aggregate_fn_name: str = "weighted_average"
-    guard_steps: int = 5
+    guard_steps: int = 4
     front_camera_key: str = "front"
     left_wrist_camera_key: str = "left"
     right_wrist_camera_key: str = "right"
