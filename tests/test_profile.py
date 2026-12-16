@@ -187,9 +187,12 @@ def test_an_enabled_control_manager_is_disabled_to_read_the_pid_gains(tmp_path, 
     """Left enabled by an earlier client (possibly mid-command): connect brings it to Idle first."""
     monkeypatch.setenv("RBY1_FAKE_CM_ENABLED", "1")
     monkeypatch.setenv("RBY1_FAKE_CM_BUSY_POLLS", str(busy_polls))
+    rby.CALL_LOG.clear()
     path = tmp_path / "p.json"
     robot = _connect(profile_out=str(path))
     try:
+        # The earlier client's command runs until it is cancelled (the core refuses to disable before).
+        assert ("cancel_control" in [name for name, *_ in rby.CALL_LOG]) == (busy_polls > 0)
         assert {group: len(values) for group, values in _recorded_pid_gains(path).items()} == PID_GROUP_SIZES
         assert robot._robot.n_pid_gain_reads == len(PID_GROUP_SIZES)
         assert robot._robot.get_control_manager_state().state == rby.ControlManagerState.State.Enabled
@@ -208,6 +211,21 @@ def test_pid_gains_are_not_requested_when_the_control_manager_stays_enabled(tmp_
         gains = _recorded_pid_gains(path)
         assert set(gains) == set(PID_GROUP_SIZES)
         assert set(gains.values()) == {UNREAD_WHILE_ENABLED}
+    finally:
+        robot.disconnect()
+
+
+def test_resumed_recording_keeps_the_pid_gains_it_could_not_read(tmp_path, monkeypatch) -> None:
+    """A later session that finds the control manager busy must not erase the recorded gains."""
+    path = tmp_path / "p.json"
+    _connect(profile_out=str(path)).disconnect()
+    recorded = _recorded_pid_gains(path)
+    monkeypatch.setenv("RBY1_FAKE_CM_ENABLED", "1")
+    monkeypatch.setattr(rby.FakeRobot, "disable_control_manager", lambda self: False)
+    robot = _connect(profile_out=str(path))
+    try:
+        assert set(robot._pid_gains.values()) == {UNREAD_WHILE_ENABLED}
+        assert _recorded_pid_gains(path) == recorded
     finally:
         robot.disconnect()
 

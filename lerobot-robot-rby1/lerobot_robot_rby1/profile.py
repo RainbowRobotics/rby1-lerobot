@@ -659,6 +659,22 @@ def resolve_profile_source(source: str) -> Path:
     return Path(hf_hub_download(source, f"meta/{PROFILE_FILENAME}", repo_type="dataset"))
 
 
+def _keep_read_pid_gains(existing: dict[str, Any], merged: dict[str, Any]) -> None:
+    """Keep gains the dataset already holds where this session could not read them.
+
+    An unread group is not a difference (see :func:`diff_profiles`), so without
+    this a session that found the control manager busy would overwrite the
+    gains the earlier episodes were recorded with.
+    """
+    old = (existing.get("robot") or {}).get("pid_gains")
+    new = (merged.get("robot") or {}).get("pid_gains")
+    if not isinstance(old, dict) or not isinstance(new, dict):
+        return
+    kept = {group: value for group, value in old.items() if not _unavailable(value) and _unavailable(new.get(group))}
+    if kept:
+        merged["robot"] = {**merged["robot"], "pid_gains": {**new, **kept}}
+
+
 def write_profile(path: str | os.PathLike, profile: dict[str, Any], force: bool = False) -> Path:
     """Write ``profile`` to ``path``, keeping one profile per dataset.
 
@@ -674,6 +690,7 @@ def write_profile(path: str | os.PathLike, profile: dict[str, Any], force: bool 
         merged = {**existing, **{k: v for k, v in profile.items() if k != "teleop"}}
         for key in (UPGRADE_NOTES_KEY, UPGRADE_ERRORS_KEY, "upgraded_from_format"):
             merged.pop(key, None)
+        _keep_read_pid_gains(existing, merged)
         if existing.get("robot_config"):
             diffs = [d for d in diff_profiles(existing, profile) if d.severity in (ERROR, WARN)]
             if diffs:

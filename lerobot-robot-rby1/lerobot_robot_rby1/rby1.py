@@ -368,7 +368,8 @@ class Rby1(Robot):
                 logger.warning(f"Clearing RB-Y1 control manager fault (state={cm_state.state}) ...")
                 if not self._robot.reset_fault_control_manager():
                     logger.warning("reset_fault_control_manager() returned False.")
-            elif cm_state.state == rby.ControlManagerState.State.Enabled:
+            inherited_enabled = cm_state.state == rby.ControlManagerState.State.Enabled
+            if inherited_enabled:
                 # Left enabled by an earlier session: the PID gains below need
                 # Idle, and the enable below then applies this session's mode.
                 logger.info("RB-Y1 control manager is already enabled; disabling it to read the PID gains.")
@@ -383,9 +384,16 @@ class Rby1(Robot):
             )
             cm_state = self._robot.get_control_manager_state()
             if cm_state.state != rby.ControlManagerState.State.Enabled:
+                hint = (
+                    " It was left enabled by an earlier session and was re-enabled here; enabling"
+                    " without the unlimited mode is refused while a joint is outside its limits"
+                    " (an EE-mode session runs unlimited): move it back inside them."
+                    if inherited_enabled and self._config.action_mode != "ee"
+                    else ""
+                )
                 raise RuntimeError(
                     "RB-Y1 control manager is not Enabled after enable_control_manager() "
-                    f"(state={cm_state.state}); check the robot's fault log."
+                    f"(state={cm_state.state}); check the robot's fault log.{hint}"
                 )
 
             # 4. Cache the model (joint index arrays) and the URDF position /

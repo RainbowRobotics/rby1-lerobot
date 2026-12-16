@@ -351,9 +351,11 @@ class FakeRobot:
         )
         self._ctrl = ControlManagerState.ControlState.Idle
         # RBY1_FAKE_CM_BUSY_POLLS=n: also a command of that client is still
-        # executing, for the next n control manager state requests (or until
-        # cancel_control(), after which it ends a couple of requests later).
+        # executing. As on the core it runs until cancel_control(), and then
+        # ends n control manager state requests later.
         self._busy_polls = int(os.environ.get("RBY1_FAKE_CM_BUSY_POLLS", "0"))
+        self._busy = self._busy_polls > 0
+        self._busy_cancelled = False
         self.n_commands = 0
         self.n_pid_gain_reads = 0
         self.n_stream_commands = 0
@@ -417,8 +419,10 @@ class FakeRobot:
         return True
 
     def get_control_manager_state(self):
-        if self._busy_polls > 0:
-            self._busy_polls -= 1
+        if self._busy:
+            if self._busy_cancelled:
+                self._busy_polls -= 1
+                self._busy = self._busy_polls > 0
             return ControlManagerState(self._cm, ControlManagerState.ControlState.Executing)
         return ControlManagerState(self._cm, self._ctrl)
 
@@ -433,14 +437,15 @@ class FakeRobot:
 
     def disable_control_manager(self):
         _rec("disable_control_manager")
-        if self._busy_polls > 0:
+        if self._busy:
             return False  # as the real core: "there are still active controls"
         self._cm = ControlManagerState.State.Idle
         return True
 
     def cancel_control(self):
+        _rec("cancel_control")
         self._ctrl = ControlManagerState.ControlState.Idle
-        self._busy_polls = min(self._busy_polls, 2)
+        self._busy_cancelled = True
         return True
 
     def wait_for_control_ready(self, timeout_ms):
