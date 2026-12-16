@@ -35,7 +35,7 @@ def _summary():
             m = r._model
             print(
                 f"[fake rby1_sdk] robot model={r._model_name} commands={r.n_commands} "
-                f"stream_commands={r.n_stream_commands} "
+                f"stream_commands={r.n_stream_commands} control_manager={r._cm.name} "
                 f"right_arm_q={np.round(r._q[m.right_arm_idx], 3).tolist()}",
                 file=sys.stderr,
             )

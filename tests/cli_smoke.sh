@@ -29,12 +29,19 @@ PROFILE="$WORK/ds/meta/rby1_profile.json"
 export RBY1_PROFILE_DIR="$WORK/profiles"
 
 failed=()
+# The robot that streamed commands must be left with its control manager disabled (the
+# fake, like the core, refuses to disable while the cancelled stream's command is active).
+left_enabled() {
+  local rc=0
+  grep -Eq "stream_commands=[1-9][0-9]* control_manager=Enabled" "$1" || rc=$?
+  ((rc != 1))  # found (0), or grep failed (2)
+}
 # run <name> <expects_robot_commands:0|1> <cmd...>
 run() {
   local name=$1 moves=$2; shift 2
   local log="$WORK/$name.log" rc=0
   timeout 600 "$@" >"$log" 2>&1 || rc=$?
-  if ((rc == 0)) && { ((moves == 0)) || grep -q "stream_commands=[1-9]" "$log"; }; then
+  if ((rc == 0)) && { ((moves == 0)) || { grep -q "stream_commands=[1-9]" "$log" && ! left_enabled "$log"; }; }; then
     echo "PASS $name"
   else
     echo "FAIL $name (rc=$rc, log: $log)"; tail -20 "$log"; failed+=("$name")
@@ -71,8 +78,6 @@ assert d['robot_config'] and d['core_parameters'] and d['teleop']['type']=='rby1
 g=d['robot']['pid_gains']; assert g and all(isinstance(v, list) for v in g.values()), g" "$PROFILE"
 check profile_matches grep -q "matches the reference profile" "$WORK/rollout.log"
 check profile_diff rby1-profile diff "$WORK/ds" "$PROFILE"
-# Every disconnect above must have disabled the control manager (the core refuses while a command is active).
-check cm_disabled bash -c '! grep -H "control manager could not be disabled" "$0"/*.log' "$WORK"
 
 # Remote inference (lerobot >= 0.7.0): serve the smoke checkpoint on loopback and run
 # lerobot-rollout --inference.type=remote against it. Skipped when lerobot[remote] is absent.
