@@ -43,7 +43,10 @@ run() {
 
 run teleoperate 1 lerobot-teleoperate "${ROBOT[@]}" --robot.cameras="$CAM" "${TELEOP[@]}" \
   --teleop_time_s=3 --fps=30
-run record 1 lerobot-record "${ROBOT[@]}" --robot.cameras="$CAM" "${TELEOP[@]}" "${DS[@]}" \
+# Record against a control manager an earlier session left enabled, mid-command:
+# connect() must bring it to Idle to read the PID gains (checked in profile_recorded).
+run record 1 env RBY1_FAKE_CM_ENABLED=1 RBY1_FAKE_CM_BUSY_POLLS=3 \
+  lerobot-record "${ROBOT[@]}" --robot.cameras="$CAM" "${TELEOP[@]}" "${DS[@]}" \
   --robot.profile_out="$PROFILE" --teleop.profile_out="$PROFILE" \
   --dataset.push_to_hub=false --dataset.single_task="smoke task" --dataset.num_episodes=1 \
   --dataset.episode_time_s=3 --dataset.reset_time_s=1 --dataset.fps=30
@@ -64,7 +67,8 @@ check() {
   if "$@" >>"$WORK/$name.log" 2>&1; then echo "PASS $name"; else echo "FAIL $name"; failed+=("$name"); fi
 }
 check profile_recorded python -c "import json,sys; d=json.load(open(sys.argv[1])); \
-assert d['robot_config'] and d['core_parameters'] and d['teleop']['type']=='rby1_leader_arm'" "$PROFILE"
+assert d['robot_config'] and d['core_parameters'] and d['teleop']['type']=='rby1_leader_arm'; \
+g=d['robot']['pid_gains']; assert g and all(isinstance(v, list) for v in g.values()), g" "$PROFILE"
 check profile_matches grep -q "matches the reference profile" "$WORK/rollout.log"
 check profile_diff rby1-profile diff "$WORK/ds" "$PROFILE"
 

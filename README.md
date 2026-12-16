@@ -585,6 +585,11 @@ Changes in 0.4.0:
   outside the joint limits, the gripper range or the base speed limits are stored as
   clamped, so a policy learns what the robot did. Datasets recorded with 0.3.x hold the
   teleoperator's actions; the robot profile check reports this as a warning.
+- **The joint-driver PID gains are recorded.** The core serves them only while its control
+  manager is idle, so `connect()` reads them before enabling it. A control manager left
+  enabled by an earlier session is first brought to idle (a command it is still executing
+  is cancelled, as the ready-pose move would do anyway) and then enabled again. Profiles
+  from 0.3.x hold `<unavailable: ...>` there, which is not compared.
 
 - **arm_6 impedance defaults halved** for the corrected arm_6 torque constant of the rby1
   core (0.0414 N·m/A; older cores use 0.0837 and report and command arm_6 torque at twice

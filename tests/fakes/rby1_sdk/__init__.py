@@ -343,9 +343,19 @@ class FakeRobot:
         self._connected = False
         self._power = os.environ.get("RBY1_FAKE_POWER", "0") == "1"
         self._servo = False
-        self._cm = ControlManagerState.State.Idle
+        # RBY1_FAKE_CM_ENABLED=1: another client left the control manager enabled.
+        self._cm = (
+            ControlManagerState.State.Enabled
+            if os.environ.get("RBY1_FAKE_CM_ENABLED") == "1"
+            else ControlManagerState.State.Idle
+        )
         self._ctrl = ControlManagerState.ControlState.Idle
+        # RBY1_FAKE_CM_BUSY_POLLS=n: also a command of that client is still
+        # executing, for the next n control manager state requests (or until
+        # cancel_control(), after which it ends a couple of requests later).
+        self._busy_polls = int(os.environ.get("RBY1_FAKE_CM_BUSY_POLLS", "0"))
         self.n_commands = 0
+        self.n_pid_gain_reads = 0
         self.n_stream_commands = 0
         self.last_stream_command = None  # the last builder sent on a command stream
         _ROBOTS.append(self)
@@ -407,6 +417,9 @@ class FakeRobot:
         return True
 
     def get_control_manager_state(self):
+        if self._busy_polls > 0:
+            self._busy_polls -= 1
+            return ControlManagerState(self._cm, ControlManagerState.ControlState.Executing)
         return ControlManagerState(self._cm, self._ctrl)
 
     def reset_fault_control_manager(self):
@@ -420,11 +433,14 @@ class FakeRobot:
 
     def disable_control_manager(self):
         _rec("disable_control_manager")
+        if self._busy_polls > 0:
+            return False  # as the real core: "there are still active controls"
         self._cm = ControlManagerState.State.Idle
         return True
 
     def cancel_control(self):
         self._ctrl = ControlManagerState.ControlState.Idle
+        self._busy_polls = min(self._busy_polls, 2)
         return True
 
     def wait_for_control_ready(self, timeout_ms):
@@ -458,6 +474,10 @@ class FakeRobot:
         return f"<robot name='fake_{self._model_name}'/>"
 
     def _pid(self, n):
+        # As the real core: served only while the control manager is Idle.
+        self.n_pid_gain_reads += 1
+        if self._cm != ControlManagerState.State.Idle:
+            raise RuntimeError("Control Manager is enabled. PID gain retrieval unavailable.")
         return [_PIDGain(100.0, 0.0, 10.0) for _ in range(n)]
 
     def get_torso_position_pid_gains(self):

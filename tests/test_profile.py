@@ -152,6 +152,79 @@ def test_cli_export_is_read_only(tmp_path) -> None:
     assert data["core_parameters"]["joint_position_command.cutoff_frequency"]["value"] == 15.0
 
 
+# ── Joint driver PID gains ──────────────────────────────────────────────────
+PID_GROUP_SIZES = {"torso": 6, "right_arm": 7, "left_arm": 7, "head": 2}
+UNREAD_WHILE_ENABLED = "<unavailable: control manager is Enabled>"
+
+
+def _recorded_pid_gains(path) -> dict:
+    return json.loads(path.read_text())["robot"]["pid_gains"]
+
+
+def test_pid_gains_are_read_while_the_control_manager_is_idle(tmp_path) -> None:
+    """The core serves PID gains only while Idle (the fake refuses otherwise, as the core does)."""
+    path = tmp_path / "p.json"
+    robot = _connect(profile_out=str(path))
+    fake = robot._robot
+    try:
+        gains = _recorded_pid_gains(path)
+        assert {group: len(values) for group, values in gains.items()} == PID_GROUP_SIZES
+        assert gains["right_arm"][0] == [100.0, 0.0, 10.0]
+        # One request per group, all of them before enable_control_manager().
+        assert fake.n_pid_gain_reads == len(PID_GROUP_SIZES)
+        assert fake.get_control_manager_state().state == rby.ControlManagerState.State.Enabled
+        # While enabled nothing is requested: the core would log an error for each.
+        unread = rprofile.read_pid_gains(fake)
+        assert set(unread) == set(PID_GROUP_SIZES)
+        assert set(unread.values()) == {UNREAD_WHILE_ENABLED}
+        assert fake.n_pid_gain_reads == len(PID_GROUP_SIZES)
+    finally:
+        robot.disconnect()
+
+
+@pytest.mark.parametrize("busy_polls", [0, 5], ids=["idle", "command-executing"])
+def test_an_enabled_control_manager_is_disabled_to_read_the_pid_gains(tmp_path, monkeypatch, busy_polls) -> None:
+    """Left enabled by an earlier client (possibly mid-command): connect brings it to Idle first."""
+    monkeypatch.setenv("RBY1_FAKE_CM_ENABLED", "1")
+    monkeypatch.setenv("RBY1_FAKE_CM_BUSY_POLLS", str(busy_polls))
+    path = tmp_path / "p.json"
+    robot = _connect(profile_out=str(path))
+    try:
+        assert {group: len(values) for group, values in _recorded_pid_gains(path).items()} == PID_GROUP_SIZES
+        assert robot._robot.n_pid_gain_reads == len(PID_GROUP_SIZES)
+        assert robot._robot.get_control_manager_state().state == rby.ControlManagerState.State.Enabled
+    finally:
+        robot.disconnect()
+
+
+def test_pid_gains_are_not_requested_when_the_control_manager_stays_enabled(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("RBY1_FAKE_CM_ENABLED", "1")
+    monkeypatch.setattr(rby.FakeRobot, "disable_control_manager", lambda self: False)
+    path = tmp_path / "p.json"
+    robot = _connect(profile_out=str(path))
+    try:
+        assert robot.is_connected
+        assert robot._robot.n_pid_gain_reads == 0
+        gains = _recorded_pid_gains(path)
+        assert set(gains) == set(PID_GROUP_SIZES)
+        assert set(gains.values()) == {UNREAD_WHILE_ENABLED}
+    finally:
+        robot.disconnect()
+
+
+def test_unread_pid_gains_are_not_a_difference() -> None:
+    def profile(gains):
+        return {"robot": {"model": "a", "version": "1.2", "pid_gains": gains}}
+
+    read = {"torso": [[100.0, 0.0, 10.0]] * 6}
+    unread = {"torso": "<unavailable: RuntimeError>"}  # what profiles held before the gains were read while idle
+    assert rprofile.diff_profiles(profile(unread), profile(read)) == []
+    assert rprofile.diff_profiles(profile(read), profile(unread)) == []
+    changed = {"torso": [[120.0, 0.0, 10.0]] * 6}
+    diffs = rprofile.diff_profiles(profile(read), profile(changed))
+    assert [(d.key, d.severity) for d in diffs] == [("robot.pid_gains.torso", rprofile.WARN)]
+
+
 # ── Format 1 (plugin 0.3.0) profiles ────────────────────────────────────────
 V1_PROFILE = Path(__file__).parent / "data" / "profile_v1.json"  # written by the v0.3.0 code
 

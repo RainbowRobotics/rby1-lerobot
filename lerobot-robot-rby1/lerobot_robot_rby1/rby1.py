@@ -154,6 +154,7 @@ class Rby1(Robot):
         # Profile: reference loaded from profile_in, and functions that undo
         # session-only core parameter changes on disconnect.
         self._reference_profile: dict[str, Any] | None = None
+        self._pid_gains: dict[str, Any] | None = None
         self._restore_fns: list[Any] = []
         # EE mode: dynamics model + FK state for end-effector observations.
         self._dyn_robot: Any = None
@@ -367,6 +368,14 @@ class Rby1(Robot):
                 logger.warning(f"Clearing RB-Y1 control manager fault (state={cm_state.state}) ...")
                 if not self._robot.reset_fault_control_manager():
                     logger.warning("reset_fault_control_manager() returned False.")
+            elif cm_state.state == rby.ControlManagerState.State.Enabled:
+                # Left enabled by an earlier session: the PID gains below need
+                # Idle, and the enable below then applies this session's mode.
+                logger.info("RB-Y1 control manager is already enabled; disabling it to read the PID gains.")
+                self._disable_control_manager()
+            # The joint drivers' PID gains belong in the profile, and the core
+            # serves them only while the control manager is Idle: read them now.
+            self._pid_gains = rprofile.read_pid_gains(self._robot)
             # EE mode runs the Cartesian impedance solver at teleop speeds and
             # needs the unlimited mode (as the VR teleoperator previously used).
             self._robot.enable_control_manager(
@@ -502,6 +511,41 @@ class Rby1(Robot):
         self._fk_state = None
         self._resolved_model = None
         self._resolved_version = None
+
+    def _disable_control_manager(self, timeout_sec: float = 2.0) -> bool:
+        """Bring an enabled control manager to Idle; True if it is Idle.
+
+        The core refuses to disable while a command is executing (and logs an
+        error on the robot). A command still running at connect belongs to an
+        earlier client, so it is cancelled first, as move_to_ready_pose() would
+        do next anyway, and the disable waits until it has ended.
+        """
+        import rby1_sdk as rby
+
+        cm = rby.ControlManagerState
+        state = self._robot.get_control_manager_state()
+        if state.state == cm.State.Enabled and state.control_state != cm.ControlState.Idle:
+            logger.warning(f"RB-Y1 control manager is executing a command ({state.control_state}); cancelling it.")
+            self._robot.cancel_control()
+        deadline = time.monotonic() + timeout_sec
+        while (
+            state.state == cm.State.Enabled
+            and state.control_state != cm.ControlState.Idle
+            and time.monotonic() < deadline
+        ):
+            time.sleep(0.02)
+            state = self._robot.get_control_manager_state()
+        if state.state == cm.State.Idle:
+            return True
+        if state.state == cm.State.Enabled and state.control_state == cm.ControlState.Idle:
+            if self._robot.disable_control_manager():
+                return True
+            state = self._robot.get_control_manager_state()
+        logger.warning(
+            "RB-Y1 control manager could not be disabled "
+            f"(state={state.state}, control_state={state.control_state})."
+        )
+        return False
 
     def move_to_ready_pose(
         self,
@@ -645,7 +689,9 @@ class Rby1(Robot):
             live_params = rprofile.read_core_parameters(self._robot)
         current = rprofile.build_profile(
             cfg,
-            robot=rprofile.read_robot_section(self._robot, self._resolved_model, self._resolved_version),
+            robot=rprofile.read_robot_section(
+                self._robot, self._resolved_model, self._resolved_version, pid_gains=self._pid_gains
+            ),
             core_parameters=live_params,
             version=self._resolved_version,
         )
