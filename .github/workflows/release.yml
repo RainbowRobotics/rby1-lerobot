@@ -2,14 +2,14 @@ name: Release
 
 # Push a vX.Y.Z tag on main to publish a GitHub Release. The tag must match the
 # version in both pyproject.toml files; the release notes name the
-# LeRobot release the plugins were tested against.
+# LeRobot releases the plugins were tested against.
 
 on:
   push:
     tags: ["v*.*.*"]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   check:
@@ -17,8 +17,9 @@ jobs:
     outputs:
       lerobot_spec: ${{ steps.info.outputs.lerobot_spec }}
       lerobot_tested: ${{ steps.info.outputs.lerobot_tested }}
+      lerobot_latest: ${{ steps.info.outputs.lerobot_latest }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - name: Tag must be on main
@@ -26,12 +27,12 @@ jobs:
           git fetch origin main
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main \
             || { echo "::error::$GITHUB_REF_NAME is not on main"; exit 1; }
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - id: info
-        name: Tag matches package versions
-        run: python .github/scripts/release_info.py "$GITHUB_REF_NAME"
+        name: Tag matches package versions, pins and README
+        run: python .github/scripts/lerobot_versions.py release "$GITHUB_REF_NAME"
 
   test:
     needs: check
@@ -40,25 +41,28 @@ jobs:
   release:
     needs: [check, test]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # gh release create
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           TESTED: ${{ needs.check.outputs.lerobot_tested }}
+          LATEST: ${{ needs.check.outputs.lerobot_latest }}
           SPEC: ${{ needs.check.outputs.lerobot_spec }}
         run: |
           cat > notes.md <<NOTES
-          **LeRobot ${TESTED}** — tested in CI with \`lerobot==${TESTED}\` (Python 3.12).
+          **LeRobot ${LATEST}** — tested in CI with lerobot ${TESTED} (Python 3.12; ${LATEST} also on 3.13).
 
           | Package | LeRobot requirement |
           |---|---|
           | lerobot-robot-rby1, lerobot-teleoperator-rby1 | \`${SPEC}\` |
 
-          Install: \`pip install 'lerobot[core_scripts]==${TESTED}'\`, then
+          Install: \`pip install 'lerobot[core_scripts]==${LATEST}'\`, then
           \`pip install -e lerobot-robot-rby1 -e lerobot-teleoperator-rby1\` from a checkout of \`${TAG}\`.
           See the README "Compatibility" table for other versions.
           NOTES
-          gh release create "$TAG" --title "$TAG — LeRobot $TESTED" \
+          gh release create "$TAG" --title "$TAG — LeRobot $LATEST" \
             --notes-file notes.md --generate-notes --verify-tag

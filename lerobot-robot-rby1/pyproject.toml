@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lerobot_robot_rby1"
-version = "0.3.1"
+version = "0.4.0"
 description = "LeRobot RB-Y1 robot integration"
 readme = "README.md"
 authors = [
@@ -22,7 +22,7 @@ classifiers = [
 dependencies = [
   "numpy",
   "scipy",
-  "lerobot>=0.7.0,<0.8",
+  "lerobot>=0.7.1,<0.8",
   "rby1-sdk",
 ]
 
@@ -33,6 +33,12 @@ Issues = "https://github.com/RainbowRobotics/rby1-lerobot/issues"
 
 [project.scripts]
 rby1-profile = "lerobot_robot_rby1.profile_cli:main"
+
+[tool.rby1-lerobot]
+# LeRobot releases CI tests the plugins against. The lowest must equal the lower
+# bound of the lerobot requirement above; the highest is the one the README installs
+# (checked by .github/scripts/lerobot_versions.py).
+lerobot-tested = ["0.7.1"]
 
 [tool.setuptools.packages.find]
 where = ["."]

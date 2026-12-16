@@ -8,7 +8,7 @@
 ## Platform Requirements
 - **RB-Y1**: Currently, **only robots version 1.2 or lower are supported.** Support for version 1.3 is coming soon.
 - **Linux**: Tested on Ubuntu 22.04 (x86-64 and ARM64).
-- **Python 3.12+** and **LeRobot 0.7.0** (see [Compatibility](#compatibility)).
+- **Python 3.12+** and **LeRobot 0.7.1** (see [Compatibility](#compatibility)).
 - **Ethernet connection to RPC**: Ethernet connection to the RPC at `192.168.30.1` (or desired IP).
 - **Teleoperation device**: Leader arm connection via 4-Pin MOCO cable to the RB-Y1 UPC(VR-based teleoperation is not currently supported; this feature is coming soon).
 
@@ -60,14 +60,14 @@ conda activate lerobot
 ```bash
 # 0. Install the LeRobot CLI dependencies
 #    From PyPI:
-pip install 'lerobot[core_scripts]==0.7.0'
-#    or, inside a LeRobot source checkout (tag v0.7.0):
+pip install 'lerobot[core_scripts]==0.7.1'
+#    or, inside a LeRobot source checkout (tag v0.7.1):
 #    pip install -e ".[core_scripts]"
 #    Add the `training` extra (e.g. 'lerobot[core_scripts,training]') to train
 #    policies with lerobot-train on the same machine.
-#    LeRobot 0.7.0 installs CUDA 13 torch wheels on Linux (NVIDIA driver >= 580.65).
+#    LeRobot 0.7.1 installs CUDA 13 torch wheels on Linux (NVIDIA driver >= 580.65).
 #    On a machine without a GPU (e.g. the UPC) install CPU torch first, or with uv:
-#    UV_TORCH_BACKEND=cpu uv pip install 'lerobot[core_scripts]==0.7.0'
+#    UV_TORCH_BACKEND=cpu uv pip install 'lerobot[core_scripts]==0.7.1'
 
 # 1. Create a working directory and move into it
 #    (to avoid accidentally cloning inside the LeRobot package folder)
@@ -86,7 +86,7 @@ pip install -e lerobot-teleoperator-rby1
 
 # 5. (only for Intel RealSense cameras) Install pyrealsense2
 #    x86-64:
-pip install 'lerobot[intelrealsense]==0.7.0'
+pip install 'lerobot[intelrealsense]==0.7.1'
 #    RB-Y1's UPC (ARM64): the official pyrealsense2 package on PyPI does not
 #    support ARM64, so a pre-built wheel (ARM64, Python 3.12) is included here.
 pip install pyrealsense2-2.56.5-cp312-cp312-linux_aarch64.whl
@@ -335,7 +335,7 @@ writing it by hand:
 
 ```bash
 # 1. Inference machine (GPU)
-pip install 'lerobot[core_scripts,remote]==0.7.0'
+pip install 'lerobot[core_scripts,remote]==0.7.1'
 pip install -e lerobot-robot-rby1            # registers robot_type "rby1"
 rby1-profile server-config --checkpoint <hf_user>/<policy> --out server.yaml
 #   --dataset <root or hf_user/dataset> if the checkpoint's train_config.json does not name it
@@ -343,7 +343,7 @@ rby1-profile server-config --checkpoint <hf_user>/<policy> --out server.yaml
 lerobot-policy-server --config_path=server.yaml      # listens on tcp/0.0.0.0:7447
 
 # 2. Robot machine (UPC)
-pip install 'lerobot[core_scripts,remote]==0.7.0'    # plus the plugins as above
+pip install 'lerobot[core_scripts,remote]==0.7.1'    # plus the plugins as above
 lerobot-rollout \
   --robot.type=rby1 --robot.address=192.168.30.1:50051 \
   --robot.cameras='{...}' --robot.profile_in=<hf_user>/<dataset> \
@@ -429,8 +429,9 @@ earlier versions wrote 5 Hz to the robot's stored parameters.
 
 | Plugin version | LeRobot | Python | Notes |
 |----------------|---------|--------|-------|
-| 0.3.1 and later | 0.7.0 | 3.12, 3.13 | Tested in CI. Remote inference via lerobot's `lerobot-policy-server` / `--inference.type=remote`. Config fields grouped by controller, torso command in joint mode, measured EE action period, joint limits read from the robot. |
-| 0.3.1 and later | `main` (next release) | 3.12 | Robot/teleop tested weekly in CI. |
+| 0.4.0 and later | 0.7.1 | 3.12, 3.13 | Tested in CI. `theta.vel` in deg/s (LeRobot mobile-base convention); recorded actions are the commands the robot applied. |
+| 0.4.0 and later | newest 0.7.x, `main` (next release) | 3.12 | Tested weekly in CI on `main` and `dev`. |
+| 0.3.1 | 0.7.0 | 3.12, 3.13 | Also runs on 0.7.1, but there `theta.vel` is rad/s, so LeRobot's keyboard / gamepad base teleop turns the base at the wrong speed. Remote inference via lerobot's `lerobot-policy-server` / `--inference.type=remote`. Config fields grouped by controller, torso command in joint mode, measured EE action period, joint limits read from the robot. |
 | 0.2.x | 0.6.1 | 3.12, 3.13 | Legacy: last version with the gRPC `lerobot-async-rby1` package. |
 | 0.1.x | 0.4 – 0.6.0 | ≥ 3.10 | Bare joint keys (no `.pos` suffix), unmaintained. |
 
@@ -457,6 +458,15 @@ Releasing (maintainers): bump `version` in the two `pyproject.toml` files (and t
 teleoperator's `lerobot_robot_rby1>=` requirement), update the table above, merge to
 `main`, then push a `vX.Y.Z` tag on `main`. The release workflow checks that the tag
 matches the package versions, runs CI and publishes the GitHub Release.
+
+Supporting a new LeRobot release (maintainers): the tested releases are listed once, in
+`[tool.rby1-lerobot] lerobot-tested` of `lerobot-robot-rby1/pyproject.toml`; its lowest
+entry is the lower bound of the `lerobot>=` requirement and its highest is the release
+the README installs. CI runs a job per tested release and fails when the requirements,
+that list, the README install commands or the first row of the table above disagree
+(`python .github/scripts/lerobot_versions.py check` runs the same check locally). The
+weekly CI run also installs the newest release inside the requirement and upstream
+`main`, so a new 0.7.x release shows up there first.
 
 Breaking changes in 0.2.0 (besides the `.pos` keys and the lerobot/Python pins):
 the `reset_*_arm_on_record` options and the EE whole-body solver (`ee_whole_body`,
@@ -513,7 +523,11 @@ Breaking changes in 0.3.1 (compared with the withdrawn 0.3.0):
 - Robot profiles written by 0.3.0 are still read: field names are converted on load, and
   `profile_mode=apply` restores the fixed EE period they were recorded with.
 
-Changes after 0.3.1 (next release):
+Changes in 0.4.0:
+
+- **Requires lerobot 0.7.1** (`lerobot>=0.7.1,<0.8`). To stay on lerobot 0.7.0, use the
+  `v0.3.1` tag and the install steps in its README
+  (`git clone --branch v0.3.1 https://github.com/rainbowrobotics/rby1-lerobot.git`).
 
 - **arm_6 impedance defaults halved** for the corrected arm_6 torque constant of the rby1
   core (0.0414 N·m/A; older cores use 0.0837 and report and command arm_6 torque at twice

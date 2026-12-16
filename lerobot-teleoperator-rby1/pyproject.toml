@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lerobot_teleoperator_rby1"
-version = "0.3.1"
+version = "0.4.0"
 description = "LeRobot teleoperator integrations for the Rainbow Robotics RB-Y1 (Meta Quest VR + master arm)"
 readme = "README.md"
 authors = [
@@ -27,8 +27,8 @@ classifiers = [
 dependencies = [
   "numpy",
   "scipy",
-  "lerobot>=0.7.0,<0.8",
-  "lerobot_robot_rby1>=0.3.1",
+  "lerobot>=0.7.1,<0.8",
+  "lerobot_robot_rby1>=0.4.0",
 ]
 
 [project.urls]

@@ -6,53 +6,72 @@ on:
   pull_request:
     branches: [main, dev]
   schedule:
-    # Weekly run against upstream lerobot main to catch breaking changes early.
+    # Weekly: the newest lerobot release inside the requirement and upstream
+    # main, on both main and dev, to catch breaking changes before users do.
     - cron: "17 3 * * 1"
   workflow_dispatch:
   # Called by release.yml before a GitHub Release is created.
   workflow_call:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  matrix:
-    # Push/PR runs gate on the pinned release; the weekly / manual runs also
-    # try upstream lerobot main as an early warning for the next release.
+  versions:
+    # The tested lerobot releases live in lerobot-robot-rby1/pyproject.toml
+    # ([tool.rby1-lerobot] lerobot-tested); .github/scripts/lerobot_versions.py
+    # turns them into the matrix and fails when the pins or README disagree.
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
-      lerobot: ${{ steps.set.outputs.lerobot }}
+      matrix: ${{ steps.matrix.outputs.matrix }}
     steps:
-      - id: set
+      # Actions are pinned by commit SHA (Dependabot keeps them current).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the weekly run reads the pins of origin/main and origin/dev
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Pins and README agree
+        run: python .github/scripts/lerobot_versions.py check
+
+      - id: matrix
+        name: Test matrix
         env:
           EVENT: ${{ github.event_name }}
         run: |
-          release='{"name":"0.7.0","spec":"lerobot[core_scripts,training,remote]==0.7.0","experimental":false}'
-          main='{"name":"main","spec":"lerobot[core_scripts,training,remote] @ git+https://github.com/huggingface/lerobot@main","experimental":true}'
-          if [ "$EVENT" = schedule ] || [ "$EVENT" = workflow_dispatch ]; then
-            echo "lerobot=[$release,$main]" >> "$GITHUB_OUTPUT"
-          else
-            echo "lerobot=[$release]" >> "$GITHUB_OUTPUT"
-          fi
+          refs=()
+          if [ "$EVENT" = schedule ]; then refs=(--ref main --ref dev); fi
+          python .github/scripts/lerobot_versions.py matrix --event "$EVENT" "${refs[@]}"
 
   test:
-    name: lerobot ${{ matrix.lerobot.name }} / py${{ matrix.python }}
-    needs: matrix
+    name: ${{ matrix.label }} / py${{ matrix.python }}
+    needs: versions
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    continue-on-error: ${{ matrix.lerobot.experimental }}
+    continue-on-error: ${{ matrix.experimental }}
     strategy:
       fail-fast: false
-      matrix:
-        python: ["3.12"]
-        lerobot: ${{ fromJSON(needs.matrix.outputs.lerobot) }}
+      matrix: ${{ fromJSON(needs.versions.outputs.matrix) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.ref }} # empty: the commit that triggered the run
 
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: ${{ matrix.python }}
+          activate-environment: true # creates .venv and puts it on PATH
+          enable-cache: true
+          cache-dependency-glob: "**/pyproject.toml"
+          cache-suffix: ${{ matrix.label }}
 
       - name: Install system packages
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
@@ -60,12 +79,15 @@ jobs:
       - name: Install lerobot and the plugins
         env:
           UV_TORCH_BACKEND: cpu
-          SPEC: ${{ matrix.lerobot.spec }}
+          SPEC: ${{ matrix.spec }}
         run: |
-          # setup-uv with python-version has already created and activated .venv.
-          # --no-sources: lerobot's own uv sources pin CUDA torch wheels.
-          uv pip install --no-sources "$SPEC" pytest
-          uv pip install -e lerobot-robot-rby1 -e lerobot-teleoperator-rby1 \
+          # --override: the leg's lerobot wins over the plugins' requirement, so the
+          # upstream-main leg still tests main once it moves past the pinned range.
+          # --no-sources: ignore the [tool.uv.sources] of a lerobot git checkout;
+          # UV_TORCH_BACKEND=cpu picks CPU torch wheels.
+          echo "$SPEC" > "$RUNNER_TEMP/lerobot-override.txt"
+          uv pip install --no-sources --override "$RUNNER_TEMP/lerobot-override.txt" \
+            "$SPEC" pytest -e lerobot-robot-rby1 -e lerobot-teleoperator-rby1 \
             -e tests/fakes/lerobot-camera-fakecam
           uv pip list | grep -iE "^(lerobot|torch|rby1)"
 
@@ -73,13 +95,11 @@ jobs:
         run: uv run --no-sync pytest -v tests
 
       - name: CLI smoke test
-        run: |
-          source .venv/bin/activate
-          tests/cli_smoke.sh "$RUNNER_TEMP/smoke"
+        run: tests/cli_smoke.sh "$RUNNER_TEMP/smoke"
 
       - name: Upload smoke logs
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: smoke-logs-${{ matrix.lerobot.name }}
+          name: smoke-logs-${{ strategy.job-index }}
           path: ${{ runner.temp }}/smoke/*.log
