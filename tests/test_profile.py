@@ -215,3 +215,48 @@ def test_v1_joint_mode_torso_profile_is_rejected(tmp_path) -> None:
     path.write_text(json.dumps(data))
     with pytest.raises(ValueError, match="torso observed but not commanded"):
         _connect(profile_in=str(path), use_torso=True, use_gripper=True)
+
+
+# ── Format 2 (plugin 0.3.1): theta.vel was rad/s ────────────────────────────
+V2_BASE_PROFILE = Path(__file__).parent / "data" / "profile_v2_base.json"  # Model M, use_mobile_base
+
+
+def test_v2_mobile_base_profile_is_rejected(tmp_path) -> None:
+    """A 0.3.1 mobile-base dataset holds theta.vel in rad/s; 0.4.0 records deg/s."""
+    assert json.loads(V2_BASE_PROFILE.read_text())["format_version"] == 2
+    data = rprofile.load_profile(V2_BASE_PROFILE)
+    assert data["format_version"] == rprofile.FORMAT_VERSION
+    assert data["robot"]["semantics"] == "rby1-m-v12-radians-gripper01-v1"  # kept for its server configs
+    assert "theta.vel recorded in rad/s" in data[rprofile.UPGRADE_ERRORS_KEY]["use_mobile_base"]
+
+    # Rollout / recording with the same settings fails before the robot moves.
+    with pytest.raises(ValueError, match="theta.vel recorded in rad/s"):
+        _connect(model="m", profile_in=str(V2_BASE_PROFILE), use_mobile_base=True)
+    # Recording more episodes into that dataset is refused too.
+    dataset = tmp_path / "ds" / "meta" / rprofile.PROFILE_FILENAME
+    dataset.parent.mkdir(parents=True)
+    dataset.write_text(V2_BASE_PROFILE.read_text())
+    cur = rprofile.build_profile(
+        Rby1Config(address="stub.invalid:1", model="m", version="1.2", use_mobile_base=True),
+        robot={"model": "m", "version": "1.2"}, version="1.2",
+    )
+    with pytest.raises(ValueError, match="theta.vel recorded in rad/s"):
+        rprofile.write_profile(dataset, cur)
+
+
+def test_v2_profile_without_base_still_matches() -> None:
+    data = json.loads(V2_BASE_PROFILE.read_text())
+    data["robot_config"]["use_mobile_base"] = False
+    upgraded = rprofile.upgrade_profile(data)
+    assert upgraded["format_version"] == rprofile.FORMAT_VERSION
+    assert rprofile.UPGRADE_ERRORS_KEY not in upgraded
+
+
+def test_v1_profile_is_upgraded_through_every_format() -> None:
+    data = json.loads(V1_PROFILE.read_text())
+    data["robot_config"].update(action_mode="joint", use_torso=True, use_mobile_base=True)
+    upgraded = rprofile.upgrade_profile(data)
+    assert upgraded["format_version"] == rprofile.FORMAT_VERSION
+    assert upgraded["upgraded_from_format"] == 1
+    # Both the 0.3.0 torso note and the 0.3.1 base note are kept.
+    assert set(upgraded[rprofile.UPGRADE_ERRORS_KEY]) == {"use_torso", "use_mobile_base"}

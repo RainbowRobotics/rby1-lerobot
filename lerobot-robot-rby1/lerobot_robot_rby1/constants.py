@@ -44,7 +44,8 @@ GRIPPER_NAMES: list[str] = ["right_gripper_0", "left_gripper_0"]
 POS_SUFFIX = ".pos"
 
 # Mobile-base velocity action keys (body frame), following the LeRobot
-# convention used by LeKiwi: linear x / y (m/s) and yaw rate (rad/s).
+# mobile-base convention (LeKiwi, the keyboard / gamepad base teleops):
+# linear x / y in m/s, yaw rate in deg/s, counter-clockwise positive.
 BASE_VEL_NAMES: list[str] = ["x.vel", "y.vel", "theta.vel"]
 
 # End-effector action keys (``action_mode="ee"``): pose of each enabled

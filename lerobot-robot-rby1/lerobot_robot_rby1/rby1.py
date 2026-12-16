@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import time
 from typing import Any
 
@@ -775,7 +776,9 @@ class Rby1(Robot):
         sent.update(self._send_gripper_action(action))
         if self._config.use_mobile_base:
             linear, angular = self._base_velocity_from_action(action)
-            sent.update({"x.vel": float(linear[0]), "y.vel": float(linear[1]), "theta.vel": angular})
+            sent.update(
+                {"x.vel": float(linear[0]), "y.vel": float(linear[1]), "theta.vel": math.degrees(angular)}
+            )
         self._last_sent = dict(sent)
         return sent
 
@@ -965,7 +968,12 @@ class Rby1(Robot):
         return {key: float(1.0 - gripper_target[idx]) for idx, key in keys.items()}
 
     def _base_velocity_from_action(self, action: dict[str, Any]) -> tuple[np.ndarray, float]:
-        """SE2 base command (linear xy, yaw rate) from an action, clamped to the limits."""
+        """SE2 base command from an action, clamped to the limits.
+
+        The action follows the LeRobot convention (``x.vel`` / ``y.vel`` m/s,
+        ``theta.vel`` deg/s); the result is in the SDK's units: linear xy in m/s,
+        yaw rate in rad/s.
+        """
         cfg = self._config
         linear = np.array(
             [action.get("x.vel", 0.0), action.get("y.vel", 0.0)], dtype=np.float64
@@ -975,7 +983,7 @@ class Rby1(Robot):
             linear *= cfg.mobile_base_max_linear_velocity / speed
         angular = float(
             np.clip(
-                action.get("theta.vel", 0.0),
+                math.radians(action.get("theta.vel", 0.0)),
                 -cfg.mobile_base_max_angular_velocity,
                 cfg.mobile_base_max_angular_velocity,
             )

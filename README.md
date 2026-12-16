@@ -247,7 +247,7 @@ comments are in [`config_rby1.py`](lerobot-robot-rby1/lerobot_robot_rby1/config_
 |-----------|---------|-------------|
 | `mobile_base_hold_time` | `0.5` | The base keeps the last velocity this long (s) after the stream stops |
 | `mobile_base_max_linear_velocity` | `0.6` | Clamp of the x / y speed (m/s) |
-| `mobile_base_max_angular_velocity` | `1.4` | Clamp of the yaw rate (rad/s) |
+| `mobile_base_max_angular_velocity` | `1.4` | Clamp of the yaw rate in rad/s (≈ 80 deg/s; the `theta.vel` action is deg/s) |
 
 **Robot profile** — `profile_out`, `profile_in`, `profile_mode`, `profile_force`:
 see [Keeping robots consistent](#keeping-robots-consistent-robot-profile).
@@ -292,7 +292,7 @@ Keys follow the LeRobot naming convention:
 |------|-----|---------|
 | Joint position | `<joint>.pos` | `right_arm_0.pos`, `torso_0.pos` |
 | Gripper position | `<gripper>.pos` | `right_gripper_0.pos` (1.0 = open) |
-| Mobile base velocity | `x.vel`, `y.vel`, `theta.vel` | action only |
+| Mobile base velocity | `x.vel`, `y.vel` (m/s), `theta.vel` (deg/s, counter-clockwise +) | action only |
 | Joint velocity (`use_velocity`) | `<joint>.vel` | `right_arm_0.vel` |
 | Joint torque (`use_torque`) | `<joint>.torque` | `right_arm_0.torque` |
 | End-effector pose (`action_mode="ee"`) | `<group>_ee.{x,y,z,wx,wy,wz}` | `right_ee.x` |
@@ -358,7 +358,7 @@ lerobot-rollout \
 ```
 
 `rby1-profile server-config` prints the matching `lerobot-rollout` flags. The
-semantics string (e.g. `rby1-a-v12-radians-gripper01-v1`) is recorded in the
+semantics string (e.g. `rby1-a-v12-radians-gripper01-v2`) is recorded in the
 dataset's robot profile, written into `server.yaml` and checked at admission, so
 a checkpoint trained on one robot configuration cannot be served to another.
 

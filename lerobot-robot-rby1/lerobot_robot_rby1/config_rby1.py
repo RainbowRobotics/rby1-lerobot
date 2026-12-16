@@ -123,8 +123,8 @@ class Rby1Config(RobotConfig):
     use_gripper: bool = True
 
     # Enable the omnidirectional mobile base. When True, send_action consumes
-    # the base velocity action keys (x.vel, y.vel, theta.vel) and forwards them
-    # to the robot as an SE2 velocity command.
+    # the base velocity action keys (x.vel, y.vel in m/s, theta.vel in deg/s)
+    # and forwards them to the robot as an SE2 velocity command.
     use_mobile_base: bool = False
 
     # Include joint velocities / torques in observation_features
@@ -287,8 +287,10 @@ class Rby1Config(RobotConfig):
     # action stream stops (e.g. while lerobot-record saves an episode), then
     # decelerates to a stop. Keep it short: it is how far the base coasts.
     mobile_base_hold_time: float = 0.5
-    # Base velocity commands are clamped to these limits (m/s for the x/y
-    # speed, rad/s for yaw). The defaults are the rby1_vr joystick maximum.
+    # Base velocity commands are clamped to these limits: m/s for the x/y
+    # speed, rad/s for yaw (the SDK's unit; theta.vel actions are deg/s, so
+    # the default 1.4 rad/s is about 80 deg/s). The defaults are the rby1_vr
+    # joystick maximum.
     mobile_base_max_linear_velocity: float = 0.6
     mobile_base_max_angular_velocity: float = 1.4
 
