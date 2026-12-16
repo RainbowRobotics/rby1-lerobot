@@ -46,7 +46,9 @@ import numpy as np
 logger = logging.getLogger(__name__)
 
 FORMAT = "rby1-lerobot-profile"
-FORMAT_VERSION = 2  # 1: plugin 0.3.0 field names (upgraded on load, see _upgrade_v1)
+# 1: plugin 0.3.0 field names (upgraded on load, see _upgrade_v1).
+# 2: plugin 0.3.1, theta.vel in rad/s (see _upgrade_v2).
+FORMAT_VERSION = 3
 PROFILE_FILENAME = "rby1_profile.json"
 # Where profiles go when Rby1Config.profile_out is not set (override with RBY1_PROFILE_DIR).
 DEFAULT_PROFILE_DIR = Path("~/.cache/rby1_lerobot/profiles")
@@ -244,9 +246,11 @@ def default_semantics(model: str, version: str) -> str:
 
     lerobot's remote inference admits a client only when its semantics string
     equals the deployment's; it names the units and conventions of the state /
-    action vectors (joint radians, gripper 0..1 open=1, base m/s and rad/s).
+    action vectors (joint radians, gripper 0..1 open=1, base m/s and deg/s).
+    The trailing ``-v2`` marks the deg/s base yaw rate of plugin 0.4.0; ``-v1``
+    profiles (rad/s) keep their own string, so their server configs still match.
     """
-    return f"rby1-{model}-v{version.replace('.', '')}-radians-gripper01-v1"
+    return f"rby1-{model}-v{version.replace('.', '')}-radians-gripper01-v2"
 
 
 def read_robot_section(
@@ -298,12 +302,16 @@ def plugin_constants(version: str, action_mode: str = "joint") -> dict[str, Any]
     from . import command_builders as cb
     from . import constants as c
     from .constants import ready_pose_for_version
+    from .rby1 import Rby1
 
     body, right, left, head = ready_pose_for_version(version, action_mode)
     return to_jsonable(
         {
             "ready_pose": {"body": body, "head": head},
             "joint_command_hold_time": cb._CONTROL_HOLD_TIME,
+            # True: recorded actions are the clamped commands (plugin >= 0.4.0),
+            # not the teleop actions.
+            "record_sent_action": Rby1.record_sent_action,
             "gripper": {
                 "homing_torque": c.GRIPPER_HOMING_TORQUE,
                 "position_torque": c.GRIPPER_POSITION_TORQUE,
@@ -559,8 +567,8 @@ _V1_BODY_ARRAYS = {
 }
 # Top-level key: {field: note} for format-1 values the current fields cannot hold.
 UPGRADE_NOTES_KEY = "upgrade_notes"
-# Top-level key: {field: note} for format-1 settings whose meaning changed, so
-# the profile's dataset no longer matches the features of the same config.
+# Top-level key: {field: note} for older-format settings whose meaning changed,
+# so the profile's dataset no longer matches the features of the same config.
 UPGRADE_ERRORS_KEY = "upgrade_errors"
 
 
@@ -581,7 +589,7 @@ def _upgrade_v1(data: dict[str, Any]) -> dict[str, Any]:
     """Rewrite a format-1 profile's ``robot_config`` with the current field names."""
     old = data.get("robot_config") or {}
     if not old:
-        return {**data, "format_version": FORMAT_VERSION}
+        return {**data, "format_version": 2}
     cfg = {_V1_RENAMES.get(k, k): v for k, v in old.items()}
     cfg.setdefault("ee_auto_action_period", False)  # 0.3.0 used the fixed ee_dt
     notes: dict[str, str] = {}
@@ -599,7 +607,7 @@ def _upgrade_v1(data: dict[str, Any]) -> dict[str, Any]:
             cfg[torso], cfg[arm] = values[:6], values[6:13]
             if not _equal(values[6:13], values[13:20]):
                 notes[arm] = f"format-1 profile had a different left arm value: {_short(values[13:20])}"
-    out = {**data, "format_version": FORMAT_VERSION, "upgraded_from_format": 1, "robot_config": cfg}
+    out = {**data, "format_version": 2, "upgraded_from_format": 1, "robot_config": cfg}
     if notes:
         out[UPGRADE_NOTES_KEY] = notes
     if cfg.get("action_mode") == "joint" and cfg.get("use_torso"):
@@ -612,12 +620,29 @@ def _upgrade_v1(data: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _upgrade_v2(data: dict[str, Any]) -> dict[str, Any]:
+    """Format 2 (plugin 0.3.1) recorded ``theta.vel`` in rad/s; 0.4.0 uses deg/s."""
+    out = {**data, "format_version": FORMAT_VERSION}
+    out.setdefault("upgraded_from_format", 2)
+    if (data.get("robot_config") or {}).get("use_mobile_base"):
+        out[UPGRADE_ERRORS_KEY] = {
+            **(data.get(UPGRADE_ERRORS_KEY) or {}),
+            "use_mobile_base": "true, theta.vel recorded in rad/s by plugin < 0.4.0 (0.4.0 uses deg/s); "
+            "use plugin v0.3.1 with this dataset, or multiply its theta.vel by 180/pi and set "
+            "format_version 3 in meta/rby1_profile.json",
+        }
+    return out
+
+
 def upgrade_profile(data: dict[str, Any], source: Any = "profile") -> dict[str, Any]:
-    """Bring a profile dict to the current format (older formats are converted)."""
+    """Bring a profile dict to the current format (older formats are converted in turn)."""
     version = int(data.get("format_version", 0))
     if version > FORMAT_VERSION:
         raise ValueError(f"{source} uses profile format {version}; this plugin reads {FORMAT_VERSION}.")
-    data = _upgrade_v1(data) if version < 2 else data
+    if version < 2:
+        data = _upgrade_v1(data)
+    if version < 3:
+        data = _upgrade_v2(data)
     cfg = data.get("robot_config")
     if cfg and any(name not in cfg for name in _ADDED_FIELDS):
         data = {**data, "robot_config": {**_ADDED_FIELDS, **cfg}}

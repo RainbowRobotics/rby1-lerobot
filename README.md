@@ -8,7 +8,7 @@
 ## Platform Requirements
 - **RB-Y1**: Currently, **only robots version 1.2 or lower are supported.** Support for version 1.3 is coming soon.
 - **Linux**: Tested on Ubuntu 22.04 (x86-64 and ARM64).
-- **Python 3.12+** and **LeRobot 0.7.0** (see [Compatibility](#compatibility)).
+- **Python 3.12+** and **LeRobot 0.7.1** (see [Compatibility](#compatibility)).
 - **Ethernet connection to RPC**: Ethernet connection to the RPC at `192.168.30.1` (or desired IP).
 - **Teleoperation device**: Leader arm connection via 4-Pin MOCO cable to the RB-Y1 UPC(VR-based teleoperation is not currently supported; this feature is coming soon).
 
@@ -60,14 +60,17 @@ conda activate lerobot
 ```bash
 # 0. Install the LeRobot CLI dependencies
 #    From PyPI:
-pip install 'lerobot[core_scripts]==0.7.0'
-#    or, inside a LeRobot source checkout (tag v0.7.0):
+pip install 'lerobot[core_scripts]==0.7.1'
+#    or, inside a LeRobot source checkout (tag v0.7.1):
 #    pip install -e ".[core_scripts]"
 #    Add the `training` extra (e.g. 'lerobot[core_scripts,training]') to train
 #    policies with lerobot-train on the same machine.
-#    LeRobot 0.7.0 installs CUDA 13 torch wheels on Linux (NVIDIA driver >= 580.65).
+#    lerobot-train logs each run with Trackio, synced to the private Hub Space
+#    <user>/lerobot-trackio when you are logged in; --trackio.push_to_hub=false keeps
+#    runs local, --trackio.enable=false turns logging off.
+#    LeRobot 0.7.1 installs CUDA 13 torch wheels on Linux (NVIDIA driver >= 580.65).
 #    On a machine without a GPU (e.g. the UPC) install CPU torch first, or with uv:
-#    UV_TORCH_BACKEND=cpu uv pip install 'lerobot[core_scripts]==0.7.0'
+#    UV_TORCH_BACKEND=cpu uv pip install 'lerobot[core_scripts]==0.7.1'
 
 # 1. Create a working directory and move into it
 #    (to avoid accidentally cloning inside the LeRobot package folder)
@@ -88,7 +91,7 @@ pip install -e lerobot-teleoperator-rby1
 
 # 5. (only for Intel RealSense cameras) Install pyrealsense2
 #    x86-64:
-pip install 'lerobot[intelrealsense]==0.7.0'
+pip install 'lerobot[intelrealsense]==0.7.1'
 #    RB-Y1's UPC (ARM64): the official pyrealsense2 package on PyPI does not
 #    support ARM64, so a pre-built wheel (ARM64, Python 3.12) is included here.
 pip install pyrealsense2-2.56.5-cp312-cp312-linux_aarch64.whl
@@ -374,6 +377,38 @@ the targets are held, as for any tracking loss.
 | Headset pose (`wear_mode=neck`) | Torso pose (the robot head stays at the ready pose) |
 | Body tracking shoulder / elbow (`arm_posture_hint=true`) | The arm posture (shoulder + elbow angles) is retargeted to `arm_0..arm_3` and sent as a **nullspace hint** to the Cartesian solver: the elbow follows yours while the EE pose keeps priority. On squeeze the hint starts at the arm's measured joints and ramps (`posture_hint_max_vel`) towards your posture; it is frozen while released, kept through body-tracking dropouts and dropped on Right A. An elbow inward of the shoulder (beyond the robot's `arm_1` limit) is clipped to the nearest reachable posture. Not recorded unless `record_posture_hint` (both sides) |
 
+## Mobile base (keyboard or gamepad)
+
+On a robot with a mobile base, set `--robot.use_mobile_base=true` and drive the base
+with LeRobot's composite teleoperator: a keyboard or gamepad for the base, and
+optionally the leader arm for the arms. Joints that no device commands hold the
+position they had when the session started.
+
+```bash
+lerobot-teleoperate \
+  --robot.type=rby1 \
+  --robot.address=192.168.30.1:50051 \
+  --robot.use_mobile_base=true \
+  --teleop.type=composite \
+  --teleop.base.type=keyboard \
+  --teleop.arm.type=rby1_leader_arm \
+  --teleop.arm.robot_address=192.168.30.1:50051
+```
+
+- Keys: W / S forward and back, A / D left and right, Z / X turn left and right,
+  `+` / `-` speed preset (0.1 / 0.2 / 0.3 m/s and 30 / 60 / 90 deg/s by default; change them with
+  `--teleop.mapping.linear_speeds='[0.05,0.1,0.2]' --teleop.mapping.angular_speeds='[15,30,45]'`).
+- The keyboard needs a desktop session (X11). On a headless UPC use a gamepad
+  (`pip install 'lerobot[gamepad]'`): `--teleop.base.type=gamepad --teleop.base.use_gripper=false`,
+  maximum speeds with `--teleop.mapping.type=gamepad --teleop.mapping.linear_speed=0.3
+  --teleop.mapping.angular_speed=40`.
+- Omit `--teleop.arm.*` to drive only the base. The same flags work with `lerobot-record`.
+- Base actions follow the LeRobot convention: `x.vel` / `y.vel` in m/s (body frame, x forward,
+  y left) and `theta.vel` in deg/s, counter-clockwise positive. The robot clamps them to
+  `mobile_base_max_linear_velocity` (m/s) and `mobile_base_max_angular_velocity` (rad/s, so
+  the default 1.4 is about 80 deg/s), and stops the base `mobile_base_hold_time` after the
+  actions stop.
+
 ## Record Data and upload to HF
 
 ```bash
@@ -448,8 +483,8 @@ comments are in [`config_rby1.py`](lerobot-robot-rby1/lerobot_robot_rby1/config_
 | `joint_acceleration_limit_scale` | `30.0` | Multiplies the URDF acceleration limits |
 | `joint_position_cutoff_frequency` | `5.0` | Low-pass cutoff (Hz) of JointPosition commands, set on the robot for the session |
 | `use_joint_impedance` | `False` | Send JointImpedance instead of JointPosition commands |
-| `joint_impedance_arm_stiffness` | `[1075, 990, 580, 265, 190, 205, 300]` | Arm stiffness (Nm/rad, `arm_0..6`), used for both arms. Larger towards the base, following the inertia each joint moves |
-| `joint_impedance_arm_torque_limit` | `[30, 30, 25, 18, 8, 8, 8]` | Arm torque limit (Nm) of the impedance torque (gravity compensation comes on top): the most a joint pushes back when held away from its target. The arm is stiff, its compliance comes from this limit |
+| `joint_impedance_arm_stiffness` | `[1075, 990, 580, 265, 190, 205, 148]` | Arm stiffness (Nm/rad, `arm_0..6`), used for both arms. Larger towards the base, following the inertia each joint moves |
+| `joint_impedance_arm_torque_limit` | `[30, 30, 25, 18, 8, 8, 4]` | Arm torque limit (Nm) of the impedance torque (gravity compensation comes on top): the most a joint pushes back when held away from its target. The arm is stiff, its compliance comes from this limit |
 | `joint_impedance_torso_stiffness` | `[400]*6` | Torso stiffness (Nm/rad), with `use_torso` |
 | `joint_impedance_torso_torque_limit` | `[270, 270, 270, 120, 120, 120]` | Torso torque limit (Nm): the URDF effort limits |
 | `joint_impedance_damping_ratio` | `1.0` | Damping ratio ζ (1.0 = critical, < 1 overshoots) |
@@ -482,7 +517,7 @@ comments are in [`config_rby1.py`](lerobot-robot-rby1/lerobot_robot_rby1/config_
 |-----------|---------|-------------|
 | `mobile_base_hold_time` | `0.5` | The base keeps the last velocity this long (s) after the stream stops |
 | `mobile_base_max_linear_velocity` | `0.6` | Clamp of the x / y speed (m/s) |
-| `mobile_base_max_angular_velocity` | `1.4` | Clamp of the yaw rate (rad/s) |
+| `mobile_base_max_angular_velocity` | `1.4` | Clamp of the yaw rate in rad/s (≈ 80 deg/s; the `theta.vel` action is deg/s) |
 
 **Robot log** — `forward_robot_logs` (`True`) forwards the robot's warnings and errors
 to the Python log, `forward_robot_logs_info` (`False`) adds the info lines,
@@ -591,12 +626,17 @@ Keys follow the LeRobot naming convention:
 |------|-----|---------|
 | Joint position | `<joint>.pos` | `right_arm_0.pos`, `torso_0.pos` |
 | Gripper position | `<gripper>.pos` | `right_gripper_0.pos` (1.0 = open) |
-| Mobile base velocity | `x.vel`, `y.vel`, `theta.vel` | action only |
+| Mobile base velocity | `x.vel`, `y.vel` (m/s), `theta.vel` (deg/s, counter-clockwise +) | action only |
 | Joint velocity (`use_velocity`) | `<joint>.vel` | `right_arm_0.vel` |
 | Joint torque (`use_torque`) | `<joint>.torque` | `right_arm_0.torque` |
 | End-effector pose (`action_mode="ee"`) | `<group>_ee.{x,y,z,wx,wy,wz}` | `right_ee.x` |
 | Head joints (`use_head`) | `head_0.pos`, `head_1.pos` | pan, tilt (rad) |
 | Arm posture hint (`record_posture_hint`, EE mode) | `<side>_arm_<i>.null`, i = 0..3 | `right_arm_3.null` (action only) |
+
+`lerobot-record` stores the action the robot applied, not the one the teleoperator
+sent: joint targets clipped to the robot's joint limits, gripper targets clipped to
+0..1 and base velocities clamped to `mobile_base_max_*`. These are commands, not
+measured positions (those are in the observation).
 
 > [!WARNING]
 > Datasets recorded before the `.pos` suffix was introduced use bare keys
@@ -636,7 +676,7 @@ writing it by hand:
 
 ```bash
 # 1. Inference machine (GPU)
-pip install 'lerobot[core_scripts,remote]==0.7.0'
+pip install 'lerobot[core_scripts,remote]==0.7.1'
 pip install -e lerobot-robot-rby1            # registers robot_type "rby1"
 rby1-profile server-config --checkpoint <hf_user>/<policy> --out server.yaml
 #   --dataset <root or hf_user/dataset> if the checkpoint's train_config.json does not name it
@@ -644,7 +684,7 @@ rby1-profile server-config --checkpoint <hf_user>/<policy> --out server.yaml
 lerobot-policy-server --config_path=server.yaml      # listens on tcp/0.0.0.0:7447
 
 # 2. Robot machine (UPC)
-pip install 'lerobot[core_scripts,remote]==0.7.0'    # plus the plugins as above
+pip install 'lerobot[core_scripts,remote]==0.7.1'    # plus the plugins as above
 lerobot-rollout \
   --robot.type=rby1 --robot.address=192.168.30.1:50051 \
   --robot.cameras='{...}' --robot.profile_in=<hf_user>/<dataset> \
@@ -654,7 +694,7 @@ lerobot-rollout \
 ```
 
 `rby1-profile server-config` prints the matching `lerobot-rollout` flags. The
-semantics string (e.g. `rby1-a-v12-radians-gripper01-v1`) is recorded in the
+semantics string (e.g. `rby1-a-v12-radians-gripper01-v2`) is recorded in the
 dataset's robot profile, written into `server.yaml` and checked at admission, so
 a checkpoint trained on one robot configuration cannot be served to another.
 
@@ -730,8 +770,9 @@ earlier versions wrote 5 Hz to the robot's stored parameters.
 
 | Plugin version | LeRobot | Python | Notes |
 |----------------|---------|--------|-------|
-| 0.3.1 and later | 0.7.0 | 3.12, 3.13 | Tested in CI. Remote inference via lerobot's `lerobot-policy-server` / `--inference.type=remote`. Config fields grouped by controller, torso command in joint mode, measured EE action period, joint limits read from the robot. |
-| 0.3.1 and later | `main` (next release) | 3.12 | Robot/teleop tested weekly in CI. |
+| 0.4.0 and later | 0.7.1 | 3.12, 3.13 | Tested in CI. `theta.vel` in deg/s (LeRobot mobile-base convention); recorded actions are the commands the robot applied. |
+| 0.4.0 and later | newest 0.7.x, `main` (next release) | 3.12 | Tested weekly in CI on `main` and `dev`. |
+| 0.3.1 | 0.7.0 | 3.12, 3.13 | Also runs on 0.7.1, but there `theta.vel` is rad/s, so LeRobot's keyboard / gamepad base teleop turns the base at the wrong speed. Remote inference via lerobot's `lerobot-policy-server` / `--inference.type=remote`. Config fields grouped by controller, torso command in joint mode, measured EE action period, joint limits read from the robot. |
 | 0.2.x | 0.6.1 | 3.12, 3.13 | Legacy: last version with the gRPC `lerobot-async-rby1` package. |
 | 0.1.x | 0.4 – 0.6.0 | ≥ 3.10 | Bare joint keys (no `.pos` suffix), unmaintained. |
 
@@ -758,6 +799,15 @@ Releasing (maintainers): bump `version` in the two `pyproject.toml` files (and t
 teleoperator's `lerobot_robot_rby1>=` requirement), update the table above, merge to
 `main`, then push a `vX.Y.Z` tag on `main`. The release workflow checks that the tag
 matches the package versions, runs CI and publishes the GitHub Release.
+
+Supporting a new LeRobot release (maintainers): the tested releases are listed once, in
+`[tool.rby1-lerobot] lerobot-tested` of `lerobot-robot-rby1/pyproject.toml`; its lowest
+entry is the lower bound of the `lerobot>=` requirement and its highest is the release
+the README installs. CI runs a job per tested release and fails when the requirements,
+that list, the README install commands or the first row of the table above disagree
+(`python .github/scripts/lerobot_versions.py check` runs the same check locally). The
+weekly CI run also installs the newest release inside the requirement and upstream
+`main`, so a new 0.7.x release shows up there first.
 
 Breaking changes in 0.2.0 (besides the `.pos` keys and the lerobot/Python pins):
 the `reset_*_arm_on_record` options and the EE whole-body solver (`ee_whole_body`,
@@ -826,6 +876,39 @@ Breaking changes in 0.3.1 (compared with the withdrawn 0.3.0):
   right after cancelling the command stream; the core refuses while the cancelled command is
   still ending, so in EE mode the control manager stayed enabled after a disconnect. The
   plugin now waits for the command to end (up to 2 s) and warns if the core still refuses.
+
+Changes in 0.4.0:
+
+- **Requires lerobot 0.7.1** (`lerobot>=0.7.1,<0.8`). To stay on lerobot 0.7.0, use the
+  `v0.3.1` tag and the install steps in its README
+  (`git clone --branch v0.3.1 https://github.com/rainbowrobotics/rby1-lerobot.git`).
+- **`theta.vel` is deg/s** (was rad/s), the LeRobot mobile-base convention, so LeRobot's
+  keyboard / gamepad base teleop (see [Mobile base](#mobile-base-keyboard-or-gamepad)) turns
+  the base at the speed it asks for. `mobile_base_max_angular_velocity` stays in rad/s.
+  The VR teleoperator sends the same rotation speed as before, now in deg/s. Code that
+  sends `theta.vel` itself must convert (`math.degrees`).
+- **Mobile-base datasets recorded with 0.3.x hold `theta.vel` in rad/s.** Their robot profile
+  is rejected by `--robot.profile_in` and by recording more episodes into them. Keep using
+  `v0.3.1` with such a dataset, or multiply its `theta.vel` column by 180/π and set
+  `"format_version": 3` in its `meta/rby1_profile.json`. Datasets without the base are not
+  affected.
+- **Semantics string ends in `-v2`** (e.g. `rby1-a-v12-radians-gripper01-v2`) for new
+  datasets. Existing datasets keep the string in their profile, so their
+  `rby1-profile server-config` output still matches.
+- **Recorded actions are the applied commands** (LeRobot's `record_sent_action`): targets
+  outside the joint limits, the gripper range or the base speed limits are stored as
+  clamped, so a policy learns what the robot did. Datasets recorded with 0.3.x hold the
+  teleoperator's actions; the robot profile check reports this as a warning.
+
+- **arm_6 impedance defaults halved** for the corrected arm_6 torque constant of the rby1
+  core (0.0414 N·m/A; older cores use 0.0837 and report and command arm_6 torque at twice
+  the real value). `joint_impedance_arm_stiffness` / `ee_arm_stiffness` end in `148`
+  (was `300`) and `joint_impedance_arm_torque_limit` / `ee_arm_torque_limit` in `4`
+  (was `8`), which is the same real stiffness and torque as before on a corrected core.
+  On an older core the new values act as half; pass the old ones there
+  (`--robot.joint_impedance_arm_stiffness='[1075,990,580,265,190,205,300]'`,
+  `--robot.joint_impedance_arm_torque_limit='[30,30,25,18,8,8,8]'`). Saved robot profiles keep
+  the values they were written with.
 
 LeRobot commands that do not apply to RB-Y1:
 

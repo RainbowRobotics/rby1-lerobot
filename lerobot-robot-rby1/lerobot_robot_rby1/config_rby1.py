@@ -142,8 +142,8 @@ class Rby1Config(RobotConfig):
     use_gripper: bool = True
 
     # Enable the omnidirectional mobile base. When True, send_action consumes
-    # the base velocity action keys (x.vel, y.vel, theta.vel) and forwards them
-    # to the robot as an SE2 velocity command.
+    # the base velocity action keys (x.vel, y.vel in m/s, theta.vel in deg/s)
+    # and forwards them to the robot as an SE2 velocity command.
     use_mobile_base: bool = False
 
     # Include joint velocities / torques in observation_features
@@ -198,18 +198,21 @@ class Rby1Config(RobotConfig):
     # The arm is stiff and its compliance comes from the torque limit: the
     # limit bounds the impedance torque only (gravity compensation is added
     # on top), so it is the most a joint pushes back when it is held away
-    # from its target. arm_4..6 need 8 Nm to follow the target at all (the
-    # wrist roll does not move with 4 Nm). The torso torque limits are the
-    # joint effort limits of the robot's URDF.
+    # from its target. arm_4..5 need 8 Nm and arm_6 4 Nm to follow the target
+    # at all (about twice their friction). arm_6 values are in real N·m and
+    # need a core with the corrected arm_6 torque constant (0.0414 N·m/A); an
+    # older core reports and commands arm_6 torque at twice the real value, so
+    # there they act as half (148 -> 74 N·m/rad, 4 -> 2 N·m). The torso torque
+    # limits are the joint effort limits of the robot's URDF.
     joint_impedance_torso_stiffness: List[float] = field(default_factory=lambda: [400.0] * 6)
     joint_impedance_torso_torque_limit: List[float] = field(
         default_factory=lambda: [270.0, 270.0, 270.0, 120.0, 120.0, 120.0]
     )
     joint_impedance_arm_stiffness: List[float] = field(
-        default_factory=lambda: [1075.0, 990.0, 580.0, 265.0, 190.0, 205.0, 300.0]
+        default_factory=lambda: [1075.0, 990.0, 580.0, 265.0, 190.0, 205.0, 148.0]
     )
     joint_impedance_arm_torque_limit: List[float] = field(
-        default_factory=lambda: [30.0, 30.0, 25.0, 18.0, 8.0, 8.0, 8.0]
+        default_factory=lambda: [30.0, 30.0, 25.0, 18.0, 8.0, 8.0, 4.0]
     )
 
     # Damping ratio zeta (> 0) applied to all joints. The RB-Y1 controller
@@ -316,8 +319,10 @@ class Rby1Config(RobotConfig):
     # action stream stops (e.g. while lerobot-record saves an episode), then
     # decelerates to a stop. Keep it short: it is how far the base coasts.
     mobile_base_hold_time: float = 0.5
-    # Base velocity commands are clamped to these limits (m/s for the x/y
-    # speed, rad/s for yaw). The defaults are the rby1_vr joystick maximum.
+    # Base velocity commands are clamped to these limits: m/s for the x/y
+    # speed, rad/s for yaw (the SDK's unit; theta.vel actions are deg/s, so
+    # the default 1.4 rad/s is about 80 deg/s). The defaults are the rby1_vr
+    # joystick maximum.
     mobile_base_max_linear_velocity: float = 0.6
     mobile_base_max_angular_velocity: float = 1.4
 

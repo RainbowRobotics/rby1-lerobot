@@ -1,0 +1,705 @@
+{
+  "format": "rby1-lerobot-profile",
+  "format_version": 2,
+  "created_at": "2026-12-16T14:06:04+0900",
+  "plugin_version": "0.3.1",
+  "lerobot_version": "0.7.0",
+  "robot": {
+    "model": "m",
+    "version": "1.2",
+    "semantics": "rby1-m-v12-radians-gripper01-v1",
+    "sdk_version": "0.0.0+fake",
+    "core_version": "0.0.0+fake-core",
+    "robot_version": "1.2",
+    "robot_model_name": "M",
+    "urdf_sha256": "5fd8b43018a10596218a74dffff3bdf8a23755aaa9d2de5a54be8f77a0be2068",
+    "joint_limits": {
+      "names": [
+        "wheel_fr",
+        "wheel_fl",
+        "wheel_rr",
+        "wheel_rl",
+        "torso_0",
+        "torso_1",
+        "torso_2",
+        "torso_3",
+        "torso_4",
+        "torso_5",
+        "right_arm_0",
+        "right_arm_1",
+        "right_arm_2",
+        "right_arm_3",
+        "right_arm_4",
+        "right_arm_5",
+        "right_arm_6",
+        "left_arm_0",
+        "left_arm_1",
+        "left_arm_2",
+        "left_arm_3",
+        "left_arm_4",
+        "left_arm_5",
+        "left_arm_6",
+        "head_0",
+        "head_1"
+      ],
+      "q_lower": [
+        -3.141592653589793,
+        -3.141592653589793,
+        -3.141592653589793,
+        -3.141592653589793,
+        -0.261799388,
+        -0.523598776,
+        -2.4434609528,
+        -0.785398163,
+        -0.523598776,
+        -2.35619449,
+        -3.141592654,
+        -3.141592654,
+        -3.141592654,
+        -2.617993878,
+        -3.141592654,
+        -1.570796327,
+        -2.70526034,
+        -3.141592654,
+        -0.017453293,
+        -3.141592654,
+        -2.617993878,
+        -3.141592654,
+        -1.570796327,
+        -2.70526034,
+        -1.57,
+        -1.57
+      ],
+      "q_upper": [
+        3.141592653589793,
+        3.141592653589793,
+        3.141592653589793,
+        3.141592653589793,
+        0.261799388,
+        1.570796327,
+        1.3962634016,
+        1.570796327,
+        0.523598776,
+        2.35619449,
+        3.141592654,
+        0.017453293,
+        3.141592654,
+        0.017453293,
+        3.141592654,
+        1.919862177,
+        2.70526034,
+        3.141592654,
+        3.141592654,
+        3.141592654,
+        0.017453293,
+        3.141592654,
+        1.919862177,
+        2.70526034,
+        1.57,
+        1.57
+      ],
+      "qdot_upper": [
+        3.0,
+        3.0,
+        3.0,
+        3.0,
+        3.0,
+        3.0,
+        3.0,
+        3.0,
+        3.0,
+        3.0,
+        3.0,
+        3.0,
+        3.0,
+        3.0,
+        3.0,
+        3.0,
+        3.0,
+        3.0,
+        3.0,
+        3.0,
+        3.0,
+        3.0,
+        3.0,
+        3.0,
+        3.0,
+        3.0
+      ],
+      "qddot_upper": [
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "pid_gains": {
+      "torso": [
+        [
+          100.0,
+          0.0,
+          10.0
+        ],
+        [
+          100.0,
+          0.0,
+          10.0
+        ],
+        [
+          100.0,
+          0.0,
+          10.0
+        ],
+        [
+          100.0,
+          0.0,
+          10.0
+        ],
+        [
+          100.0,
+          0.0,
+          10.0
+        ],
+        [
+          100.0,
+          0.0,
+          10.0
+        ]
+      ],
+      "right_arm": [
+        [
+          100.0,
+          0.0,
+          10.0
+        ],
+        [
+          100.0,
+          0.0,
+          10.0
+        ],
+        [
+          100.0,
+          0.0,
+          10.0
+        ],
+        [
+          100.0,
+          0.0,
+          10.0
+        ],
+        [
+          100.0,
+          0.0,
+          10.0
+        ],
+        [
+          100.0,
+          0.0,
+          10.0
+        ],
+        [
+          100.0,
+          0.0,
+          10.0
+        ]
+      ],
+      "left_arm": [
+        [
+          100.0,
+          0.0,
+          10.0
+        ],
+        [
+          100.0,
+          0.0,
+          10.0
+        ],
+        [
+          100.0,
+          0.0,
+          10.0
+        ],
+        [
+          100.0,
+          0.0,
+          10.0
+        ],
+        [
+          100.0,
+          0.0,
+          10.0
+        ],
+        [
+          100.0,
+          0.0,
+          10.0
+        ],
+        [
+          100.0,
+          0.0,
+          10.0
+        ]
+      ],
+      "head": [
+        [
+          100.0,
+          0.0,
+          10.0
+        ],
+        [
+          100.0,
+          0.0,
+          10.0
+        ]
+      ]
+    }
+  },
+  "core_parameters": {
+    "robot_model_name": {
+      "type": 2,
+      "value": "rby1a"
+    },
+    "model_name": {
+      "type": 2,
+      "value": ""
+    },
+    "battery_config": {
+      "type": 5,
+      "value": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "soft_stop_enabled": {
+      "type": 0,
+      "value": 0
+    },
+    "major_fault_power_off_target": {
+      "type": 2,
+      "value": ".*"
+    },
+    "boot.power_on_target": {
+      "type": 2,
+      "value": ""
+    },
+    "hotspot.ssid": {
+      "type": 2,
+      "value": "RBY1"
+    },
+    "hotspot.password": {
+      "type": 2,
+      "value": "RBY1@@@@"
+    },
+    "hotspot.band": {
+      "type": 2,
+      "value": "2.4"
+    },
+    "hotspot.channel": {
+      "type": 0,
+      "value": 0
+    },
+    "hotspot.ht": {
+      "type": 0,
+      "value": 1
+    },
+    "hotspot.width": {
+      "type": 0,
+      "value": 0
+    },
+    "wifi.band": {
+      "type": 2,
+      "value": "auto"
+    },
+    "power_command.timeout": {
+      "type": 1,
+      "value": 1.0
+    },
+    "servo_on_command.timeout": {
+      "type": 1,
+      "value": 15.0
+    },
+    "servo_on_command.new_data_timeout": {
+      "type": 1,
+      "value": 3.0
+    },
+    "preset_position_command.timeout": {
+      "type": 1,
+      "value": 5.0
+    },
+    "preset_position_command.new_data_timeout": {
+      "type": 1,
+      "value": 3.0
+    },
+    "gravity": {
+      "type": 3,
+      "value": [
+        0.0,
+        0.0,
+        -9.8
+      ]
+    },
+    "default.velocity_limit_scaling": {
+      "type": 1,
+      "value": 1.0
+    },
+    "default.acceleration_limit_scaling": {
+      "type": 1,
+      "value": 1.0
+    },
+    "default.torque_limit_scaling": {
+      "type": 1,
+      "value": 1.0
+    },
+    "default.linear_acceleration_limit": {
+      "type": 1,
+      "value": 20.0
+    },
+    "default.angular_acceleration_limit": {
+      "type": 1,
+      "value": 10.0
+    },
+    "default.cartesian_command__stop_position_tracking_error": {
+      "type": 1,
+      "value": 0.005
+    },
+    "default.cartesian_command__stop_orientation_tracking_error": {
+      "type": 1,
+      "value": 0.02
+    },
+    "default.cartesian_command__stop_joint_position_tracking_error": {
+      "type": 1,
+      "value": 0.01
+    },
+    "default.optimal_control_command__stop_cost": {
+      "type": 1,
+      "value": 0.001
+    },
+    "default.se2_velocity_command__acceleration_limit": {
+      "type": 3,
+      "value": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "default.cartesian_impedance_control_command__stop_position_tracking_error": {
+      "type": 1,
+      "value": 0.005
+    },
+    "default.cartesian_impedance_control_command__stop_orientation_tracking_error": {
+      "type": 1,
+      "value": 0.02
+    },
+    "default.cartesian_impedance_control_command__stop_joint_position_tracking_error": {
+      "type": 1,
+      "value": 0.01
+    },
+    "jog_command.one_step_size": {
+      "type": 1,
+      "value": 0.087266463
+    },
+    "joint_position_command.cutoff_frequency": {
+      "type": 1,
+      "value": 5.0
+    },
+    "optimal_control_command.cutoff_frequency": {
+      "type": 1,
+      "value": 15.0
+    },
+    "cartesian_command.cutoff_frequency": {
+      "type": 1,
+      "value": 15.0
+    },
+    "joint_group_position_command.cutoff_frequency": {
+      "type": 1,
+      "value": 15.0
+    },
+    "manipulability_threshold": {
+      "type": 1,
+      "value": 10000.0
+    },
+    "real_time_control.max_timeout_count": {
+      "type": 0,
+      "value": 10
+    },
+    "friction_compensation_enabled": {
+      "type": 0,
+      "value": 0
+    },
+    "friction_compensation_gain": {
+      "type": 1,
+      "value": 1.0
+    },
+    "jog_command.canceling_time": {
+      "type": 1,
+      "value": 0.1
+    },
+    "joint_position_command.canceling_time": {
+      "type": 1,
+      "value": 0.1
+    },
+    "cartesian_command.canceling_time": {
+      "type": 1,
+      "value": 0.1
+    },
+    "stop_command.canceling_time": {
+      "type": 1,
+      "value": 0.1
+    },
+    "joint_velocity_command.canceling_time": {
+      "type": 1,
+      "value": 0.1
+    },
+    "se2_velocity_command.canceling_time": {
+      "type": 1,
+      "value": 0.1
+    },
+    "joint_impedance_control_command.canceling_time": {
+      "type": 1,
+      "value": 0.1
+    },
+    "cartesian_impedance_control_command.canceling_time": {
+      "type": 1,
+      "value": 0.1
+    },
+    "joint_group_position_command.canceling_time": {
+      "type": 1,
+      "value": 0.1
+    }
+  },
+  "robot_config": {
+    "id": null,
+    "calibration_dir": null,
+    "address": "stub.invalid:1",
+    "model": "m",
+    "version": "1.2",
+    "connect_timeout_sec": 3.0,
+    "move_to_ready_on_connect": false,
+    "action_mode": "joint",
+    "use_torso": false,
+    "use_right_arm": true,
+    "use_left_arm": true,
+    "use_gripper": true,
+    "use_mobile_base": true,
+    "use_velocity": false,
+    "use_torque": false,
+    "cameras": {},
+    "joint_startup_ramp_duration": 5.0,
+    "joint_startup_min_time": 5.0,
+    "joint_min_time": 0.07,
+    "joint_acceleration_limit_scale": 30.0,
+    "joint_position_cutoff_frequency": 5.0,
+    "use_joint_impedance": false,
+    "joint_impedance_torso_stiffness": [
+      400.0,
+      400.0,
+      400.0,
+      400.0,
+      400.0,
+      400.0
+    ],
+    "joint_impedance_torso_torque_limit": [
+      270.0,
+      270.0,
+      270.0,
+      120.0,
+      120.0,
+      120.0
+    ],
+    "joint_impedance_arm_stiffness": [
+      1075.0,
+      990.0,
+      580.0,
+      265.0,
+      190.0,
+      205.0,
+      148.0
+    ],
+    "joint_impedance_arm_torque_limit": [
+      30.0,
+      30.0,
+      25.0,
+      18.0,
+      8.0,
+      8.0,
+      4.0
+    ],
+    "joint_impedance_damping_ratio": 1.0,
+    "joint_impedance_wrist_velocity_limit_scale": 10.0,
+    "ee_auto_action_period": true,
+    "ee_action_period": 0.06666666666666667,
+    "ee_min_time_factor": 1.02,
+    "ee_hold_time": 1.0,
+    "ee_reset_position_threshold": 0.1,
+    "ee_reset_rotation_threshold": 0.5,
+    "ee_torso_stiffness": [
+      1700.0,
+      1700.0,
+      1700.0,
+      1700.0,
+      1700.0,
+      1700.0
+    ],
+    "ee_torso_torque_limit": [
+      600.0,
+      600.0,
+      600.0,
+      600.0,
+      600.0,
+      600.0
+    ],
+    "ee_torso_damping_ratio": 1.0,
+    "ee_torso_joint_limits": {
+      "torso_1": [
+        -0.523598776,
+        1.6
+      ],
+      "torso_2": [
+        -2.617993878,
+        -0.2
+      ]
+    },
+    "ee_torso_target_gains": [
+      1.0,
+      1.5707963267948966,
+      20.0,
+      125.66370614359172
+    ],
+    "ee_arm_stiffness": [
+      1075.0,
+      990.0,
+      580.0,
+      265.0,
+      190.0,
+      205.0,
+      148.0
+    ],
+    "ee_arm_torque_limit": [
+      30.0,
+      30.0,
+      25.0,
+      18.0,
+      8.0,
+      8.0,
+      4.0
+    ],
+    "ee_arm_damping_ratio": 1.0,
+    "ee_arm_target_gains": [
+      3.0,
+      6.283185307179586,
+      150.0,
+      251.32741228718345
+    ],
+    "ee_right_arm_joint_limits": {
+      "right_arm_3": [
+        -2.6,
+        -0.5
+      ]
+    },
+    "ee_left_arm_joint_limits": {
+      "left_arm_3": [
+        -2.6,
+        -0.5
+      ]
+    },
+    "ee_null_right_arm_deg": [
+      40.0,
+      -30.0,
+      -5.0,
+      -135.0,
+      -10.0,
+      20.0,
+      40.0
+    ],
+    "ee_null_left_arm_deg": [
+      40.0,
+      30.0,
+      -5.0,
+      -135.0,
+      10.0,
+      20.0,
+      -40.0
+    ],
+    "ee_nullspace_weight": [
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      1.0
+    ],
+    "ee_nullspace_stiffness": 0.2,
+    "ee_nullspace_damping_ratio": 1.0,
+    "mobile_base_hold_time": 0.5,
+    "mobile_base_max_linear_velocity": 0.6,
+    "mobile_base_max_angular_velocity": 1.4,
+    "profile_out": null,
+    "profile_in": null,
+    "profile_mode": "check",
+    "profile_force": false,
+    "type": "rby1"
+  },
+  "plugin_constants": {
+    "ready_pose": {
+      "body": [
+        0.0,
+        0.0,
+        0.0,
+        0.3490658503988659,
+        0.0,
+        0.0,
+        0.2617993877991494,
+        -1.1344640137963142,
+        -0.2617993877991494,
+        -2.007128639793479,
+        1.3089969389957472,
+        -1.1344640137963142,
+        -0.08726646259971647,
+        0.2617993877991494,
+        1.1344640137963142,
+        0.2617993877991494,
+        -2.007128639793479,
+        -1.3089969389957472,
+        -1.1344640137963142,
+        -0.08726646259971647
+      ],
+      "head": [
+        0.0,
+        0.8552113334772214
+      ]
+    },
+    "joint_command_hold_time": 600.0,
+    "gripper": {
+      "homing_torque": 0.46,
+      "position_torque": 0.46
+    }
+  }
+}

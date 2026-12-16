@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 import pytest
 from lerobot_robot_rby1 import Rby1, Rby1Config
@@ -54,10 +56,10 @@ def test_hold_resends_last_joint_targets() -> None:
 def test_hold_zeroes_base_velocity() -> None:
     robot = _connect(use_gripper=False, use_mobile_base=True)
     try:
-        robot.send_action(_joint_action(robot, **{"x.vel": 0.3, "theta.vel": -0.5}))
+        robot.send_action(_joint_action(robot, **{"x.vel": 0.3, "theta.vel": -30.0}))  # deg/s
         _, mobility = _last_command(robot)
         linear, angular = mobility.get("set_velocity")
-        assert linear[0] == pytest.approx(0.3) and angular == pytest.approx(-0.5)
+        assert linear[0] == pytest.approx(0.3) and angular == pytest.approx(math.radians(-30.0))
         robot.hold()
         _, mobility = _last_command(robot)
         linear, angular = mobility.get("set_velocity")

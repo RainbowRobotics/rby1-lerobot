@@ -1,16 +1,23 @@
 version: 2
 updates:
   # Opens a PR when a new lerobot release is outside the pinned range, so CI
-  # runs the plugins against it before the pin is widened.
+  # runs the plugins against it before the pin is widened. Releases inside the
+  # range are caught by the weekly CI leg instead.
   - package-ecosystem: pip
     directories:
       - /lerobot-robot-rby1
       - /lerobot-teleoperator-rby1
+    target-branch: dev # changes reach main through dev
     schedule:
       interval: weekly
     allow:
       - dependency-name: lerobot
+  # Bumps the SHA-pinned actions in .github/workflows (one grouped PR).
   - package-ecosystem: github-actions
     directory: /
+    target-branch: dev
     schedule:
       interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
