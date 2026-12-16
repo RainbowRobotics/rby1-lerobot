@@ -35,13 +35,14 @@ command = core.step(frame, state, now)    # every tick
 | `torso`, `right_ee`, `left_ee` | 4×4 target poses in the base frame (Cartesian impedance on the RB-Y1). |
 | `head` | `[head_0, head_1]` joint targets (rad). |
 | `right_gripper`, `left_gripper` | 1.0 = open. |
-| `base` | `(vx, vy, wz)` in the base frame. |
+| `base` | `(vx, vy, wz)` in the base frame: m/s, m/s, rad/s. |
 | `hints` | Per arm, joint targets for `arm_0..arm_3` meant for the solver's nullspace (the elbow follows the operator's). |
 | `reset_seconds` | Set for one tick on a return to start: the robot should run its own return-to-ready motion over at least this long instead of following the targets. |
 
 `command.as_action()` is the same command as a flat dictionary with the key names of
 the RB-Y1 LeRobot plugins (`right_ee.x`, `head_0.pos`, `x.vel`, `right_arm_0.null`,
-`reset.cmd` …). A field that is `None` is not commanded.
+`reset.cmd` …). A field that is `None` is not commanded. Its `theta.vel` is in deg/s
+(LeRobot's mobile-base convention), while `base` holds rad/s.
 
 What the operator does — squeeze to move an arm, Right A to start / return, Right B to
 stop, Left X to drive the base with the body — and every option is described in

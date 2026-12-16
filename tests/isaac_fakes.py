@@ -224,7 +224,8 @@ class FollowingRobot:
                 target = np.array([action["head_0.pos"], action["head_1.pos"]], dtype=float)
                 r.head_q = r.head_q + self.follow * (target - r.head_q)
         if r.odometry is not None and "x.vel" in action:
-            vx, vy, wz = (float(action[k]) * self.dt for k in ("x.vel", "y.vel", "theta.vel"))
+            vx, vy = (float(action[k]) * self.dt for k in ("x.vel", "y.vel"))
+            wz = np.radians(float(action["theta.vel"])) * self.dt  # theta.vel is deg/s
             c, s = np.cos(wz), np.sin(wz)
             r.odometry = r.odometry @ np.array([[c, -s, vx], [s, c, vy], [0.0, 0.0, 1.0]])
         return reset_s

@@ -321,17 +321,18 @@ def test_body_drive_follows_steps_and_turns(stubbed_pipeline, monkeypatch):
     # Turning the body 30 deg to the left turns the base; the robot head stays (same neck angle).
     head = (a["head_0.pos"], a["head_1.pos"])
     a = step(xy=(0.2, 0.1), body_deg=30.0, left_x=True)
-    assert a["theta.vel"] == pytest.approx(math.radians(30.0))
+    assert a["theta.vel"] == pytest.approx(30.0)  # deg/s
     assert (a["head_0.pos"], a["head_1.pos"]) == pytest.approx(head, abs=1e-6)
     # Turning only the head pans the robot head and leaves the base command alone.
     b = step(xy=(0.2, 0.1), body_deg=30.0, neck_deg=20.0, left_x=True)
-    assert b["theta.vel"] == pytest.approx(math.radians(30.0))
+    assert b["theta.vel"] == pytest.approx(30.0)
     assert b["head_0.pos"] == pytest.approx(head[0] + math.radians(20.0), abs=1e-6)
 
     # The base turned 30 deg: done. Releasing Left X stops and nothing jumps.
     reader.odometry = _se2(3.0, -1.0, 90.0) @ _se2(0.2, 0.1, 30.0)
     a = step(xy=(0.2, 0.1), body_deg=30.0, left_x=True)
-    assert (a["x.vel"], a["y.vel"], a["theta.vel"]) == pytest.approx((0.0, 0.0, 0.0), abs=1e-6)
+    assert (a["x.vel"], a["y.vel"]) == pytest.approx((0.0, 0.0), abs=1e-6)
+    assert a["theta.vel"] == pytest.approx(0.0, abs=math.degrees(1e-6))  # deg/s
     a = step(xy=(0.2, 0.1), body_deg=30.0)
     assert t._core._body_drive is None and (a["x.vel"], a["y.vel"], a["theta.vel"]) == (0.0, 0.0, 0.0)
     assert (a["head_0.pos"], a["head_1.pos"]) == pytest.approx(head, abs=1e-6)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -34,13 +35,17 @@ class TeleopCommand:
     left_ee: np.ndarray | None = None
     right_gripper: float | None = None   # 1.0 = open
     left_gripper: float | None = None
-    base: tuple[float, float, float] | None = None  # (vx, vy, wz), body frame
+    base: tuple[float, float, float] | None = None  # (vx, vy, wz), body frame: m/s, m/s, rad/s
     head: np.ndarray | None = None       # [head_0, head_1] rad
     hints: dict[str, np.ndarray] = field(default_factory=dict)
     reset_seconds: float | None = None
 
     def as_action(self) -> dict[str, float]:
-        """The command as a flat action dictionary."""
+        """The command as a flat action dictionary.
+
+        The base follows the LeRobot mobile-base convention of the plugins:
+        ``x.vel`` / ``y.vel`` in m/s, ``theta.vel`` in deg/s (``base`` holds rad/s).
+        """
         action: dict[str, float] = {}
         if self.reset_seconds is not None:
             action[RESET_KEY] = float(self.reset_seconds)
@@ -52,8 +57,8 @@ class TeleopCommand:
         if self.left_gripper is not None:
             action[f"left_gripper_0{POS_SUFFIX}"] = self.left_gripper
         if self.base is not None:
-            for key, value in zip(BASE_KEYS, self.base):
-                action[key] = value
+            vx, vy, wz = self.base
+            action.update(zip(BASE_KEYS, (vx, vy, math.degrees(wz))))
         if self.head is not None:
             for name, value in zip(HEAD_JOINTS, self.head):
                 action[f"{name}{POS_SUFFIX}"] = float(value)
