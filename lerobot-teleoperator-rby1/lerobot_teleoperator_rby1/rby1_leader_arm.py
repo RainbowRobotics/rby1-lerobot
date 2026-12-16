@@ -187,13 +187,14 @@ class Rby1LeaderArm(Teleoperator):
         self._right_q = right_init_q.copy()
         self._left_q = left_init_q.copy()
 
+        min_q, max_q = self._barrier_limits(cfg, self._limits)
         self._control_loop = LeaderArmControlLoop(
             teleop=self,
             rby=rby,
             right_init_q=right_init_q,
             left_init_q=left_init_q,
-            min_q=np.deg2rad(cfg.min_q_deg),
-            max_q=np.deg2rad(cfg.max_q_deg),
+            min_q=min_q,
+            max_q=max_q,
             torque_limit=np.array(cfg.torque_limit),
             viscous_gain=np.array(cfg.viscous_gain),
             barrier=cfg.joint_limit_barrier,
@@ -341,6 +342,43 @@ class Rby1LeaderArm(Teleoperator):
                 "Install it from the RB-Y1 SDK."
             ) from e
         return rby
+
+    @staticmethod
+    def _barrier_limits(
+        cfg: Rby1LeaderArmConfig, limits: RobotJointLimits | None
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Leader-arm joint bounds (rad, 14 DOF) where the barrier torque starts.
+
+        ``min_q_deg`` / ``max_q_deg`` are in the leader frame. The robot
+        receives ``leader + wrist_offset`` on joint 6, so the robot limits are
+        shifted back by the offset and intersected with them: the barrier then
+        pushes back where the output would be clipped on the robot.
+        """
+        min_q = np.deg2rad(np.asarray(cfg.min_q_deg, dtype=float))
+        max_q = np.deg2rad(np.asarray(cfg.max_q_deg, dtype=float))
+        if limits is None:
+            return min_q, max_q
+
+        offset = np.zeros(2 * ARM_DOF)
+        offset[6] = np.deg2rad(cfg.right_wrist_offset_deg)
+        offset[ARM_DOF + 6] = np.deg2rad(cfg.left_wrist_offset_deg)
+        robot_lo = np.concatenate([limits.right_arm[0], limits.left_arm[0]]) - offset
+        robot_hi = np.concatenate([limits.right_arm[1], limits.left_arm[1]]) - offset
+        min_q = np.maximum(min_q, robot_lo)
+        max_q = np.minimum(max_q, robot_hi)
+
+        empty = np.flatnonzero(min_q > max_q)
+        if empty.size:
+            raise ValueError(
+                f"Leader-arm joint(s) {empty.tolist()}: min_q_deg/max_q_deg and the robot's joint "
+                "limits (shifted by the wrist offset) do not overlap."
+            )
+        for side, i in (("right", 6), ("left", ARM_DOF + 6)):
+            logger.info(
+                f"Leader {side}_arm_6 barrier: [{np.rad2deg(min_q[i]):.1f}, "
+                f"{np.rad2deg(max_q[i]):.1f}] deg (robot limit minus wrist offset)."
+            )
+        return min_q, max_q
 
     @staticmethod
     def _read_robot_limits(cfg: Rby1LeaderArmConfig) -> RobotJointLimits | None:

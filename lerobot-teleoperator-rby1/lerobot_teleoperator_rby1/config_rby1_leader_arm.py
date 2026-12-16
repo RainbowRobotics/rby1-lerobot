@@ -100,16 +100,24 @@ class Rby1LeaderArmConfig(TeleoperatorConfig):
 
     # ── Leader arm joint limits (14 DOF, degrees) ─────────────────────
     # Indices 0-6: right arm, 7-13: left arm.
+    # Leader frame (what the leader arm reads). At connect() they are
+    # intersected with the robot's limits shifted back by the wrist offset
+    # (robot = leader + offset on joint 6), so the barrier starts where the
+    # robot target would be clipped. Joint 6 (indices 6, 13) is the v1.2
+    # robot limit (+-170 deg) minus the default wrist offset (R +90, L -90),
+    # so the leader covers the robot's full range. The leader servos run in
+    # current control mode, which reports multi-turn positions, so bounds
+    # past +-180 deg are valid.
     min_q_deg: List[float] = field(
         default_factory=lambda: [
-            -180, -60, -15, -150, -180,  -90, -155,
-            -180,  35, -105, -150, -180,  -90, -155,
+            -180, -60, -15, -150, -180,  -90, -260,
+            -180,  35, -105, -150, -180,  -90,  -80,
         ]
     )
     max_q_deg: List[float] = field(
         default_factory=lambda: [
-            180, -35, 105, 1,  180, 110, 155,
-            180,  60, 15, 1,  180, 110, 155,
+            180, -35, 105, 1,  180, 110,  80,
+            180,  60, 15, 1,  180, 110, 260,
         ]
     )
 

@@ -220,3 +220,61 @@ def test_disconnect_stops_when_the_control_loop_is_dead(caplog) -> None:
     with caplog.at_level(logging.WARNING):
         leader.disconnect()
     assert "control loop is not running" in caplog.text and not leader.is_connected
+
+
+# ── Barrier limits (where the leader arm pushes back) ───────────────────────
+def _robot_limits(arm_lo_deg: list[float], arm_hi_deg: list[float]):
+    from lerobot_robot_rby1.joint_limits import RobotJointLimits
+
+    lo, hi = np.deg2rad(arm_lo_deg), np.deg2rad(arm_hi_deg)
+    torso = (np.full(6, -3.0), np.full(6, 3.0))
+    return RobotJointLimits(model="a", version="1.2", torso=torso, right_arm=(lo, hi), left_arm=(lo, hi))
+
+
+WIDE_LO, WIDE_HI = [-360.0] * 6, [360.0] * 6  # arm_0..5 wider than the leader's own bounds
+
+
+def test_barrier_is_the_robot_limit_minus_the_wrist_offset() -> None:
+    """arm_6: robot +-170 deg, offsets R +90 / L -90 -> the leader covers the full robot range."""
+    cfg = Rby1LeaderArmConfig(**FAST)
+    min_q, max_q = Rby1LeaderArm._barrier_limits(cfg, _robot_limits(WIDE_LO + [-170.0], WIDE_HI + [170.0]))
+    assert np.rad2deg([min_q[6], max_q[6]]) == pytest.approx([-260.0, 80.0])
+    assert np.rad2deg([min_q[13], max_q[13]]) == pytest.approx([-80.0, 260.0])
+    # arm_0..5 have no offset: the leader's own bounds stay where they are narrower.
+    assert np.rad2deg(min_q[:6]) == pytest.approx(cfg.min_q_deg[:6])
+    assert np.rad2deg(max_q[7:13]) == pytest.approx(cfg.max_q_deg[7:13])
+
+
+def test_barrier_follows_a_narrower_robot() -> None:
+    cfg = Rby1LeaderArmConfig(**FAST)
+    lo, hi = WIDE_LO + [-90.0], WIDE_HI + [90.0]
+    lo[3], hi[3] = -100.0, -20.0  # an arm_3 range inside the leader's (-150, 1)
+    min_q, max_q = Rby1LeaderArm._barrier_limits(cfg, _robot_limits(lo, hi))
+    assert np.rad2deg([min_q[6], max_q[6]]) == pytest.approx([-180.0, 0.0])
+    assert np.rad2deg([min_q[13], max_q[13]]) == pytest.approx([0.0, 180.0])
+    assert np.rad2deg([min_q[3], max_q[3]]) == pytest.approx([-100.0, -20.0])
+
+
+def test_barrier_without_robot_limits_is_the_config() -> None:
+    cfg = Rby1LeaderArmConfig(**FAST)
+    min_q, max_q = Rby1LeaderArm._barrier_limits(cfg, None)
+    assert np.rad2deg(min_q) == pytest.approx(cfg.min_q_deg)
+    assert np.rad2deg(max_q) == pytest.approx(cfg.max_q_deg)
+
+
+def test_barrier_without_overlap_fails() -> None:
+    cfg = Rby1LeaderArmConfig(**FAST)
+    with pytest.raises(ValueError, match=r"\[6, 13\]"):
+        Rby1LeaderArm._barrier_limits(cfg, _robot_limits(WIDE_LO + [175.0], WIDE_HI + [179.0]))
+
+
+def test_connect_gives_the_control_loop_the_barrier() -> None:
+    leader = Rby1LeaderArm(Rby1LeaderArmConfig(**FAST))
+    leader.connect()
+    try:
+        expected = Rby1LeaderArm._barrier_limits(leader._config, leader._limits)
+        np.testing.assert_allclose(leader._control_loop.min_q, expected[0])
+        np.testing.assert_allclose(leader._control_loop.max_q, expected[1])
+        assert not np.allclose(expected[1], np.deg2rad(leader._config.max_q_deg))  # the robot narrowed it
+    finally:
+        leader.disconnect()

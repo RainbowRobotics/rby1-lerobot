@@ -324,6 +324,7 @@ see [Keeping robots consistent](#keeping-robots-consistent-robot-profile).
 | `robot_address` | `"192.168.30.1:50051"` | Address of the robot the leader arm drives: used to switch on the 12 V supply and to read the joint limits |
 | `auto_power_on_12v` | `True` | Switch on the robot's 12 V supply (leader arm power) on `connect()` |
 | `require_robot_joint_limits` | `True` | Fail `connect()` when the joint limits cannot be read from the robot. `False`: warn and output targets without clipping (leader arm used without a robot) |
+| `min_q_deg` / `max_q_deg` | leader arm range (14 values, right `arm_0..6` then left) | Where the leader arm's joints push back (deg, leader frame). At `connect()` they are narrowed to the robot's joint limits, `arm_6` shifted by the wrist offset (`right_wrist_offset_deg` / `left_wrist_offset_deg`), so the barrier sits where the robot stops. The `arm_6` defaults (right −260…80°, left −80…260°) cover the full robot range |
 
 Joint limits are not stored in the plugins. The robot plugin and the leader arm both read
 them from the robot (its URDF, so they match the model and version) at `connect()` and
@@ -331,6 +332,9 @@ clip joint targets to them. The leader arm connects to `robot_address` for this,
 only, and disconnects before the robot plugin connects. `lerobot-record` stores the
 teleoperator's action, so the recorded action is already inside the robot's limits.
 `torso_target_deg` outside the robot's torso limits is an error at `connect()`.
+The leader arm's barrier (`min_q_deg` / `max_q_deg`) is narrowed to the same limits, so the
+arm pushes back where the robot stops instead of the output clipping silently; a joint whose
+two ranges do not overlap is an error at `connect()`.
 
 The leader arm has no torso joints. With `use_torso=True` on both the robot and the
 leader arm, every action carries `torso_target_deg`, so the robot holds its torso there
@@ -613,6 +617,11 @@ Changes in 0.4.0:
   used only if its arm is on too: with `use_<side>_arm=false` its gripper is no longer
   powered and homed at connect, so it may be absent. The observation / action keys of
   existing configurations do not change; profiles without the flags read as both on.
+- **The leader arm's barrier follows the robot's joint limits** (`min_q_deg` / `max_q_deg`
+  intersected with the robot limits, `arm_6` shifted by the wrist offset), and the `arm_6`
+  defaults widen to right −260…80°, left −80…260° (were ±155°), so the
+  wrist reaches the robot's full `arm_6` range. New datasets record the new values in the
+  profile's `teleop` section (recorded only, not compared).
 
 - **arm_6 impedance defaults halved** for the corrected arm_6 torque constant of the rby1
   core (0.0414 N·m/A; older cores use 0.0837 and report and command arm_6 torque at twice
