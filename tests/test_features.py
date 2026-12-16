@@ -24,6 +24,7 @@ CONFIGS: dict[str, dict] = {
     "mobile_base": {"use_mobile_base": True},
     "right_arm_only": {"use_left_arm": False},
     "no_gripper": {"use_gripper": False},
+    "no_left_gripper": {"use_left_gripper": False},
     "ee": {"action_mode": "ee", "use_torso": True},
 }
 

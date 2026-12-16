@@ -171,15 +171,27 @@ class Rby1VR(Teleoperator):
         if cfg.use_left_arm:
             names += LEFT_EE_NAMES
         features: dict[str, type] = {n: float for n in names}
-        if cfg.use_gripper:
-            if cfg.use_right_arm:
-                features[f"right_gripper_0{POS_SUFFIX}"] = float
-            if cfg.use_left_arm:
-                features[f"left_gripper_0{POS_SUFFIX}"] = float
+        for side in self._gripper_sides:
+            features[f"{side}_gripper_0{POS_SUFFIX}"] = float
         if cfg.use_mobile_base:
             for name in BASE_VEL_NAMES:
                 features[name] = float
         return features
+
+    @property
+    def _gripper_sides(self) -> tuple[str, ...]:
+        """Sides whose trigger drives a gripper action (same rule as Rby1)."""
+        cfg = self._config
+        if not cfg.use_gripper:
+            return ()
+        return tuple(
+            side
+            for side, arm, gripper in (
+                ("right", cfg.use_right_arm, cfg.use_right_gripper),
+                ("left", cfg.use_left_arm, cfg.use_left_gripper),
+            )
+            if arm and gripper
+        )
 
     @property
     def feedback_features(self) -> dict[str, type]:
@@ -525,15 +537,12 @@ class Rby1VR(Teleoperator):
         # dataset convention 1.0 = open, 0.0 = closed, so emit 1 - trigger.
         # A controller that is absent (or whose link timed out) keeps its
         # last gripper command instead of opening the gripper.
-        if cfg.use_gripper:
+        if self._gripper_sides:
             hands = vr.get("hands", {})
             right_trigger, left_trigger = self._triggers_from_vr(vr)
-            for side, enabled, trigger in (
-                ("right", cfg.use_right_arm, right_trigger),
-                ("left", cfg.use_left_arm, left_trigger),
-            ):
-                if not enabled:
-                    continue
+            triggers = {"right": right_trigger, "left": left_trigger}
+            for side in self._gripper_sides:
+                trigger = triggers[side]
                 key = f"{side}_gripper_0{POS_SUFFIX}"
                 if hands.get(side):
                     self._last_gripper[key] = 1.0 - trigger

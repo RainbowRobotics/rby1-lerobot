@@ -121,12 +121,24 @@ class Rby1LeaderArm(Teleoperator):
         if cfg.use_left_arm:
             names += LEFT_ARM_NAMES
         features: dict[str, type] = {f"{n}{POS_SUFFIX}": float for n in names}
-        if cfg.use_gripper:
-            if cfg.use_right_arm:
-                features[f"right_gripper_0{POS_SUFFIX}"] = float
-            if cfg.use_left_arm:
-                features[f"left_gripper_0{POS_SUFFIX}"] = float
+        for side in self._gripper_sides:
+            features[f"{side}_gripper_0{POS_SUFFIX}"] = float
         return features
+
+    @property
+    def _gripper_sides(self) -> tuple[str, ...]:
+        """Sides whose trigger drives a gripper action (same rule as Rby1)."""
+        cfg = self._config
+        if not cfg.use_gripper:
+            return ()
+        return tuple(
+            side
+            for side, arm, gripper in (
+                ("right", cfg.use_right_arm, cfg.use_right_gripper),
+                ("left", cfg.use_left_arm, cfg.use_left_gripper),
+            )
+            if arm and gripper
+        )
 
     @property
     def feedback_features(self) -> dict[str, type]:
@@ -300,16 +312,11 @@ class Rby1LeaderArm(Teleoperator):
             for i, name in enumerate(LEFT_ARM_NAMES):
                 action[f"{name}{POS_SUFFIX}"] = float(left_q_out[i])
 
-        if cfg.use_gripper:
-            tmax = cfg.gripper_trigger_max
-            if cfg.use_right_arm:
-                action[f"right_gripper_0{POS_SUFFIX}"] = float(
-                    np.clip(right_trigger / tmax, 0.0, 1.0)
-                )
-            if cfg.use_left_arm:
-                action[f"left_gripper_0{POS_SUFFIX}"] = float(
-                    np.clip(left_trigger / tmax, 0.0, 1.0)
-                )
+        triggers = {"right": right_trigger, "left": left_trigger}
+        for side in self._gripper_sides:
+            action[f"{side}_gripper_0{POS_SUFFIX}"] = float(
+                np.clip(triggers[side] / cfg.gripper_trigger_max, 0.0, 1.0)
+            )
 
         return action
 

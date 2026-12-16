@@ -66,6 +66,7 @@ from .constants import (
     TORSO_EE_NAMES,
     TORSO_NAMES,
 )
+from .gripper import SIDES as GRIPPER_SIDES
 from .gripper import Rby1Gripper
 
 logger = logging.getLogger(__name__)
@@ -231,15 +232,28 @@ class Rby1(Robot):
         return {f"{name}{POS_SUFFIX}": float for name in self._obs_joint_names}
 
     @property
+    def _gripper_sides(self) -> tuple[str, ...]:
+        """Gripper sides in use: their arm and their switch are on.
+
+        The one rule for both the hardware (flange power, homing, reads and
+        commands) and the observation / action keys, so a side not in use may
+        have no gripper at all.
+        """
+        cfg = self._config
+        if not cfg.use_gripper:
+            return ()
+        return tuple(
+            side
+            for side, arm, gripper in (
+                ("right", cfg.use_right_arm, cfg.use_right_gripper),
+                ("left", cfg.use_left_arm, cfg.use_left_gripper),
+            )
+            if arm and gripper
+        )
+
+    @property
     def _gripper_ft(self) -> dict[str, type]:
-        if not self._config.use_gripper:
-            return {}
-        names: list[str] = []
-        if self._config.use_right_arm:
-            names.append("right_gripper_0")
-        if self._config.use_left_arm:
-            names.append("left_gripper_0")
-        return {f"{name}{POS_SUFFIX}": float for name in names}
+        return {f"{side}_gripper_0{POS_SUFFIX}": float for side in self._gripper_sides}
 
     @property
     def _base_ft(self) -> dict[str, type]:
@@ -431,17 +445,20 @@ class Rby1(Robot):
             self._stream = self._robot.create_command_stream(priority=1)
             self._last_ee_targets = None
 
-            # 6. Power the tool flanges and home the Dynamixel grippers.
-            if self._config.use_gripper:
-                self._robot.set_tool_flange_output_voltage("right", 12)
-                self._robot.set_tool_flange_output_voltage("left", 12)
+            # 6. Power the tool flanges and home the Dynamixel grippers of the
+            #    sides in use; a side not in use is left unpowered and untouched.
+            sides = self._gripper_sides
+            if sides:
+                for side in sides:
+                    self._robot.set_tool_flange_output_voltage(side, 12)
                 time.sleep(0.5)  # allow the capacitors to stabilise
-                self._gripper = Rby1Gripper()
+                self._gripper = Rby1Gripper(sides)
                 self._gripper.connect()
             else:
-                logger.info(
-                    "Gripper disabled (use_gripper=False) - skipping flange power and gripper init."
-                )
+                logger.info("No gripper in use - skipping flange power and gripper init.")
+            if self._config.use_gripper:
+                for side in set(GRIPPER_SIDES) - set(sides):
+                    logger.info(f"{side.capitalize()} gripper not in use (its arm or use_{side}_gripper is off).")
 
             # 7. Connect cameras.
             for cam in self.cameras.values():
@@ -496,12 +513,11 @@ class Rby1(Robot):
             if self._stream is not None:
                 attempt("cancel command stream", self._stream.cancel)
             attempt("disable control manager", lambda: self._disable_control_manager(cancel_running=False))
-            if self._config.use_gripper:
-                for side in ("right", "left"):
-                    attempt(
-                        f"{side} tool-flange power off",
-                        lambda side=side: self._robot.set_tool_flange_output_voltage(side, 0),
-                    )
+            for side in self._gripper_sides:
+                attempt(
+                    f"{side} tool-flange power off",
+                    lambda side=side: self._robot.set_tool_flange_output_voltage(side, 0),
+                )
             attempt("robot disconnect", self._robot.disconnect)
             self._robot = None
 
@@ -742,12 +758,10 @@ class Rby1(Robot):
 
         # Grippers. Dataset convention is 1.0 = open, 0.0 = closed; Rby1Gripper
         # reports 0 = open, 1 = closed, so both sides are flipped here.
-        if self._config.use_gripper and self._gripper is not None:
+        if self._gripper is not None:
             gripper_pos = self._gripper.get_positions()  # [right, left], 0=open 1=closed
-            if self._config.use_right_arm:
-                obs[f"right_gripper_0{POS_SUFFIX}"] = 1.0 - float(gripper_pos[0])
-            if self._config.use_left_arm:
-                obs[f"left_gripper_0{POS_SUFFIX}"] = 1.0 - float(gripper_pos[1])
+            for side in self._gripper_sides:
+                obs[f"{side}_gripper_0{POS_SUFFIX}"] = 1.0 - float(gripper_pos[GRIPPER_SIDES.index(side)])
 
         # Cameras.
         for cam_key, cam in self.cameras.items():
@@ -1005,15 +1019,12 @@ class Rby1(Robot):
         holds its current position. Returns the commanded targets in the
         dataset convention, keyed like ``action_features``.
         """
-        if not self._config.use_gripper or self._gripper is None:
+        if self._gripper is None:
             return {}
         gripper_target = np.asarray(self._gripper.get_positions(), dtype=np.float64).copy()
         keys: dict[int, str] = {}
-        for idx, (side, enabled) in enumerate(
-            (("right", self._config.use_right_arm), ("left", self._config.use_left_arm))
-        ):
-            if not enabled:
-                continue
+        for side in self._gripper_sides:
+            idx = GRIPPER_SIDES.index(side)
             keys[idx] = key = f"{side}_gripper_0{POS_SUFFIX}"
             if key in action:
                 gripper_target[idx] = 1.0 - float(action[key])

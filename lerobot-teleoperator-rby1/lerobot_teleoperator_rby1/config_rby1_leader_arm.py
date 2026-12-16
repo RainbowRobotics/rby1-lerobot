@@ -80,6 +80,11 @@ class Rby1LeaderArmConfig(TeleoperatorConfig):
 
     # Enable gripper control via trigger buttons on the leader arm.
     use_gripper: bool = True
+    # Per-side gripper switches (only used when use_gripper=True). Must match
+    # Rby1Config.use_right_gripper / use_left_gripper: a side whose arm or
+    # gripper is off emits no <side>_gripper_0.pos action.
+    use_right_gripper: bool = True
+    use_left_gripper: bool = True
 
     # ── Initialisation trajectory ─────────────────────────────────────
     # Duration (seconds) for the smooth cosine interpolation from the

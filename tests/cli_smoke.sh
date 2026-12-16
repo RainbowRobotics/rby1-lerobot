@@ -50,6 +50,9 @@ run() {
 
 run teleoperate 1 lerobot-teleoperate "${ROBOT[@]}" --robot.cameras="$CAM" "${TELEOP[@]}" \
   --teleop_time_s=3 --fps=30
+# Per-side gripper switch: robot and teleoperator features must still match.
+run teleoperate_no_left_gripper 1 lerobot-teleoperate "${ROBOT[@]}" "${TELEOP[@]}" \
+  --robot.use_left_gripper=false --teleop.use_left_gripper=false --teleop_time_s=2 --fps=30
 # Record against a control manager an earlier session left enabled, mid-command:
 # connect() must bring it to Idle to read the PID gains (checked in profile_recorded).
 run record 1 env RBY1_FAKE_CM_ENABLED=1 RBY1_FAKE_CM_BUSY_POLLS=3 \

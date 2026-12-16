@@ -121,6 +121,13 @@ class Rby1Config(RobotConfig):
 
     # Enable physical Dynamixel gripper (set False for simulation / gripper-less setups)
     use_gripper: bool = True
+    # Per-side gripper switches (only used when use_gripper=True). A side is
+    # used only if its arm and its switch are both on; a side not in use is not
+    # powered, pinged, homed, read or commanded, so its hardware may be absent,
+    # and its <side>_gripper_0.pos key is not in the observation / action.
+    # The teleoperator's flags of the same name must match.
+    use_right_gripper: bool = True
+    use_left_gripper: bool = True
 
     # Enable the omnidirectional mobile base. When True, send_action consumes
     # the base velocity action keys (x.vel, y.vel in m/s, theta.vel in deg/s)

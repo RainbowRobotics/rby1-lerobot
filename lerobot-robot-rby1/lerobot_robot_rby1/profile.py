@@ -101,6 +101,8 @@ FEATURE_FIELDS = frozenset(
         "use_right_arm",
         "use_left_arm",
         "use_gripper",
+        "use_right_gripper",
+        "use_left_gripper",
         "use_mobile_base",
         "use_velocity",
         "use_torque",
@@ -625,7 +627,23 @@ def upgrade_profile(data: dict[str, Any], source: Any = "profile") -> dict[str, 
         data = _upgrade_v1(data)
     if version < 3:
         data = _upgrade_v2(data)
-    return data
+    return _fill_new_fields(data)
+
+
+# Rby1Config fields added without a new profile format, with the value that
+# reproduces the behaviour of the plugins that wrote no such field.
+_NEW_FIELD_DEFAULTS: dict[str, Any] = {
+    "use_right_gripper": True,  # added in 0.4.0; before, use_gripper drove both sides
+    "use_left_gripper": True,
+}
+
+
+def _fill_new_fields(data: dict[str, Any]) -> dict[str, Any]:
+    """Give a profile written before a field existed that field's old behaviour."""
+    cfg = data.get("robot_config")
+    if not cfg or all(name in cfg for name in _NEW_FIELD_DEFAULTS):
+        return data
+    return {**data, "robot_config": {**_NEW_FIELD_DEFAULTS, **cfg}}
 
 
 def load_profile(path: str | os.PathLike) -> dict[str, Any]:

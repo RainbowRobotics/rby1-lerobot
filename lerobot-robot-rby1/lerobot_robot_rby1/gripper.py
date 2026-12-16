@@ -4,6 +4,9 @@
 (ID 0 = right hand, ID 1 = left hand).  Positions are normalised so that
 ``0.0`` is fully open and ``1.0`` is fully closed; the physical encoder range
 is discovered automatically by the homing sweep in :meth:`Rby1Gripper.connect`.
+
+Either side can be left out (``Rby1Gripper(sides=("right",))``): its motor is
+then never pinged, homed, read or commanded, so it may be absent or unpowered.
 """
 
 from __future__ import annotations
@@ -24,15 +27,27 @@ from .constants import (
 
 logger = logging.getLogger(__name__)
 
+# Index in the [right, left] position arrays; GRIPPER_IDS uses the same order.
+SIDES: tuple[str, ...] = ("right", "left")
+
 
 class Rby1Gripper:
     """Two Dynamixel gripper motors on ``/dev/rby1_gripper``.
 
     Motor ID 0 drives the right-hand gripper and ID 1 the left-hand gripper.
     Positions are normalised: ``0.0`` = fully open, ``1.0`` = fully closed.
+
+    ``sides`` selects the motors in use. Position arrays keep the
+    ``[right, left]`` shape; a side that is not in use reads ``0.0`` and its
+    target is ignored.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, sides: tuple[str, ...] = SIDES) -> None:
+        unknown = set(sides) - set(SIDES)
+        if unknown or not sides:
+            raise ValueError(f"Rby1Gripper sides must be a non-empty subset of {SIDES}, got {sides}.")
+        # Motor IDs in use (ID = index in SIDES: 0 = right, 1 = left).
+        self._ids: list[int] = [GRIPPER_IDS[SIDES.index(side)] for side in SIDES if side in sides]
         self._bus = None
         # Encoder values (radians) discovered during homing.
         self._open_rad: np.ndarray = np.zeros(2)
@@ -72,7 +87,7 @@ class Rby1Gripper:
         # switched on moments ago; a Dynamixel needs up to ~2 s to boot, so
         # retry the ping instead of failing on the first attempt.
         deadline = time.monotonic() + GRIPPER_PING_TIMEOUT_S
-        for dev_id in GRIPPER_IDS:
+        for dev_id in self._ids:
             while not self._bus.ping(dev_id):
                 if time.monotonic() > deadline:
                     raise RuntimeError(
@@ -83,13 +98,13 @@ class Rby1Gripper:
                 time.sleep(0.2)
 
         self._home()
-        logger.info("Rby1Gripper connected and homed.")
+        logger.info(f"Rby1Gripper connected and homed ({', '.join(self._sides())}).")
 
     def disconnect(self) -> None:
         if self._bus is not None:
             try:
                 self._bus.group_sync_write_torque_enable(
-                    [(dev_id, 0) for dev_id in GRIPPER_IDS]
+                    [(dev_id, 0) for dev_id in self._ids]
                 )
             except Exception:
                 pass
@@ -97,12 +112,15 @@ class Rby1Gripper:
             self._homed = False
         logger.info("Rby1Gripper disconnected.")
 
+    def _sides(self) -> list[str]:
+        return [SIDES[GRIPPER_IDS.index(dev_id)] for dev_id in self._ids]
+
     # ------------------------------------------------------------------ #
     #  Homing                                                              #
     # ------------------------------------------------------------------ #
 
     def _home(self) -> None:
-        """Sweep both motors to their mechanical limits to map the encoder range.
+        """Sweep the motors in use to their mechanical limits to map the encoder range.
 
         direction 0 applies ``+GRIPPER_HOMING_TORQUE`` for ``GRIPPER_HOMING_STEPS``
         steps (~3 s); direction 1 applies the same torque in reverse.  The min /
@@ -116,16 +134,16 @@ class Rby1Gripper:
 
         def _set_mode(mode: int) -> None:
             self._bus.group_sync_write_torque_enable(
-                [(dev_id, rby.DynamixelBus.TorqueDisable) for dev_id in GRIPPER_IDS]
+                [(dev_id, rby.DynamixelBus.TorqueDisable) for dev_id in self._ids]
             )
             self._bus.group_sync_write_operating_mode(
-                [(dev_id, mode) for dev_id in GRIPPER_IDS]
+                [(dev_id, mode) for dev_id in self._ids]
             )
             self._bus.group_sync_write_torque_enable(
-                [(dev_id, rby.DynamixelBus.TorqueEnable) for dev_id in GRIPPER_IDS]
+                [(dev_id, rby.DynamixelBus.TorqueEnable) for dev_id in self._ids]
             )
 
-        logger.info("Homing grippers (3 s per direction) ...")
+        logger.info(f"Homing grippers {self._sides()} (3 s per direction) ...")
         _set_mode(rby.DynamixelBus.CurrentControlMode)
 
         q = np.zeros(2, dtype=np.float64)
@@ -136,9 +154,9 @@ class Rby1Gripper:
             torque = GRIPPER_HOMING_TORQUE if direction == 0 else -GRIPPER_HOMING_TORQUE
             for _ in range(GRIPPER_HOMING_STEPS):
                 self._bus.group_sync_write_send_torque(
-                    [(dev_id, torque) for dev_id in GRIPPER_IDS]
+                    [(dev_id, torque) for dev_id in self._ids]
                 )
-                rv = self._bus.group_fast_sync_read_encoder(GRIPPER_IDS)
+                rv = self._bus.group_fast_sync_read_encoder(self._ids)
                 if rv is not None:
                     for dev_id, enc in rv:
                         q[dev_id] = enc
@@ -146,13 +164,18 @@ class Rby1Gripper:
                 max_q = np.maximum(max_q, q)
                 time.sleep(0.1)
 
+        # A motor not in use was never read: give it an empty (0, 0) range.
+        unused = [i for i in range(len(SIDES)) if GRIPPER_IDS[i] not in self._ids]
+        min_q[unused] = 0.0
+        max_q[unused] = 0.0
+
         # Stop the homing current and switch to position control.
         self._bus.group_sync_write_send_torque(
-            [(dev_id, 0.0) for dev_id in GRIPPER_IDS]
+            [(dev_id, 0.0) for dev_id in self._ids]
         )
         _set_mode(rby.DynamixelBus.CurrentBasedPositionControlMode)
         self._bus.group_sync_write_send_torque(
-            [(dev_id, GRIPPER_POSITION_TORQUE) for dev_id in GRIPPER_IDS]
+            [(dev_id, GRIPPER_POSITION_TORQUE) for dev_id in self._ids]
         )
 
         # Both motors read low encoder = OPEN, high encoder = CLOSED (verified
@@ -163,7 +186,9 @@ class Rby1Gripper:
         self._homed = True
 
         # Sanity check: warn if a side did not travel a meaningful distance.
-        for i, side in enumerate(("right", "left")):
+        for i, side in enumerate(SIDES):
+            if i in unused:
+                continue
             span = abs(self._close_rad[i] - self._open_rad[i])
             if span < 0.01:
                 logger.warning(
@@ -183,7 +208,7 @@ class Rby1Gripper:
     # ------------------------------------------------------------------ #
 
     def set_positions(self, normalized: np.ndarray) -> None:
-        """Send goal positions to both motors.
+        """Send goal positions to the motors in use.
 
         Parameters
         ----------
@@ -199,7 +224,7 @@ class Rby1Gripper:
             f"target_rad={target_rad.round(4)}"
         )
         self._bus.group_sync_write_send_position(
-            [(dev_id, float(r)) for dev_id, r in zip(GRIPPER_IDS, target_rad)]
+            [(dev_id, float(target_rad[dev_id])) for dev_id in self._ids]
         )
 
     def get_positions(self) -> np.ndarray:
@@ -215,15 +240,18 @@ class Rby1Gripper:
         """
         if not self._homed:
             return np.zeros(2)
-        result = self._bus.group_fast_sync_read_encoder(GRIPPER_IDS)
+        result = self._bus.group_fast_sync_read_encoder(self._ids)
         enc_map = {dev_id: enc for dev_id, enc in result} if result is not None else {}
-        if any(dev_id not in enc_map for dev_id in GRIPPER_IDS):
+        if any(dev_id not in enc_map for dev_id in self._ids):
             if not self._read_failed_logged:
                 logger.warning("Gripper encoder read failed; using the last good position.")
                 self._read_failed_logged = True
             return self._last_positions.copy()
         self._read_failed_logged = False
-        current_rad = np.array([enc_map[dev_id] for dev_id in GRIPPER_IDS])
+        # A side not in use keeps its open (0.0) encoder value.
+        current_rad = self._open_rad.copy()
+        for dev_id in self._ids:
+            current_rad[dev_id] = enc_map[dev_id]
 
         span = self._close_rad - self._open_rad
         # Guard against a zero span if homing failed to find a range.

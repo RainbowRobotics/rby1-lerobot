@@ -147,6 +147,23 @@ lerobot-teleoperate \
 Replace `XXXXXXXXX` with your RealSense serial number. You can add `right` and
 `left` cameras using the same pattern.
 
+### One arm, or an arm without a gripper
+
+Turn an arm off on both sides; its gripper is then not used either, so it may be
+missing or unpowered (connect neither powers its tool flange nor homes it):
+
+```bash
+lerobot-record \
+  --robot.type=rby1 --robot.address=192.168.30.1:50051 \
+  --robot.use_right_arm=false \
+  --teleop.type=rby1_leader_arm --teleop.use_right_arm=false \
+  ...
+```
+
+The observation and action then hold the left arm and its gripper only
+(`left_arm_0..6.pos`, `left_gripper_0.pos`). For an arm without a gripper, keep
+the arm and set `use_<side>_gripper=false` on the robot and the teleoperator.
+
 ### Mobile base (keyboard or gamepad)
 
 On a robot with a mobile base, set `--robot.use_mobile_base=true` and drive the base
@@ -236,6 +253,7 @@ comments are in [`config_rby1.py`](lerobot-robot-rby1/lerobot_robot_rby1/config_
 | `use_left_arm` | `True` | Include the left arm in observation / action |
 | `use_torso` | `False` | Include the torso in observation / action (commanded in both action modes) |
 | `use_gripper` | `True` | Enable RB-Y1 grippers |
+| `use_right_gripper` / `use_left_gripper` | `True` | Per-side gripper switch (with `use_gripper=True`). A gripper is used only if its arm (`use_<side>_arm`) and its switch are on; one not in use is not powered, pinged, homed, read or commanded, so its hardware may be absent, and its `<side>_gripper_0.pos` key is not in the observation / action. Set the teleoperator's flags of the same name to match |
 | `use_mobile_base` | `False` | Enable base control (Model M/A) |
 | `use_velocity` | `False` | Add `.vel` channels to observations |
 | `use_torque` | `False` | Add `.torque` channels to observations |
@@ -297,6 +315,7 @@ see [Keeping robots consistent](#keeping-robots-consistent-robot-profile).
 | `use_torso` | `False` | Output a fixed torso target (set it together with `--robot.use_torso=true`) |
 | `torso_target_deg` | ready pose (`[0, 0, 0, 20, 0, 0]`) | The torso target (deg, `torso_0..5`) |
 | `use_gripper` | `True` | Read gripper state from trigger buttons |
+| `use_right_gripper` / `use_left_gripper` | `True` | Per-side gripper action (a side whose arm or switch is off emits none); must match the robot's flags of the same name |
 | `control_frequency` | `100.0` | Leader arm control loop frequency (Hz) |
 | `init_duration` | `5.0` | Time (s) to reach ready pose on `connect()` |
 | `resync_speed_deg_s` | `60.0` | Speed (deg/s per joint) at which the output catches up with the arm after a button press, when the arm was moved while the button was released |
@@ -590,6 +609,10 @@ Changes in 0.4.0:
   enabled by an earlier session is first brought to idle (a command it is still executing
   is cancelled, as the ready-pose move would do anyway) and then enabled again. Profiles
   from 0.3.x hold `<unavailable: ...>` there, which is not compared.
+- **Per-side grippers** (`use_right_gripper` / `use_left_gripper`, default on). A gripper is
+  used only if its arm is on too: with `use_<side>_arm=false` its gripper is no longer
+  powered and homed at connect, so it may be absent. The observation / action keys of
+  existing configurations do not change; profiles without the flags read as both on.
 
 - **arm_6 impedance defaults halved** for the corrected arm_6 torque constant of the rby1
   core (0.0414 N·m/A; older cores use 0.0837 and report and command arm_6 torque at twice

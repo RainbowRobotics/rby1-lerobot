@@ -250,6 +250,42 @@
       "left_arm_6.pos"
     ]
   },
+  "no_left_gripper": {
+    "observation": [
+      "right_arm_0.pos",
+      "right_arm_1.pos",
+      "right_arm_2.pos",
+      "right_arm_3.pos",
+      "right_arm_4.pos",
+      "right_arm_5.pos",
+      "right_arm_6.pos",
+      "left_arm_0.pos",
+      "left_arm_1.pos",
+      "left_arm_2.pos",
+      "left_arm_3.pos",
+      "left_arm_4.pos",
+      "left_arm_5.pos",
+      "left_arm_6.pos",
+      "right_gripper_0.pos"
+    ],
+    "action": [
+      "right_arm_0.pos",
+      "right_arm_1.pos",
+      "right_arm_2.pos",
+      "right_arm_3.pos",
+      "right_arm_4.pos",
+      "right_arm_5.pos",
+      "right_arm_6.pos",
+      "left_arm_0.pos",
+      "left_arm_1.pos",
+      "left_arm_2.pos",
+      "left_arm_3.pos",
+      "left_arm_4.pos",
+      "left_arm_5.pos",
+      "left_arm_6.pos",
+      "right_gripper_0.pos"
+    ]
+  },
   "ee": {
     "observation": [
       "torso_0.pos",
