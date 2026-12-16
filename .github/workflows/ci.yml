@@ -81,14 +81,16 @@ jobs:
           UV_TORCH_BACKEND: cpu
           SPEC: ${{ matrix.spec }}
         run: |
-          # --override: the leg's lerobot wins over the plugins' requirement, so the
-          # upstream-main leg still tests main once it moves past the pinned range.
           # --no-sources: ignore the [tool.uv.sources] of a lerobot git checkout;
           # UV_TORCH_BACKEND=cpu picks CPU torch wheels.
-          echo "$SPEC" > "$RUNNER_TEMP/lerobot-override.txt"
-          uv pip install --no-sources --override "$RUNNER_TEMP/lerobot-override.txt" \
-            "$SPEC" pytest -e lerobot-robot-rby1 -e lerobot-teleoperator-rby1 \
+          uv pip install --no-sources "$SPEC" pytest
+          wanted=$(uv pip show lerobot | sed -n 's/^Version: //p')
+          uv pip install -e lerobot-robot-rby1 -e lerobot-teleoperator-rby1 \
             -e tests/fakes/lerobot-camera-fakecam
+          # The plugins' lerobot requirement must not swap the leg's lerobot (e.g.
+          # upstream main past the pinned range): then widen the requirement first.
+          got=$(uv pip show lerobot | sed -n 's/^Version: //p')
+          [ "$got" = "$wanted" ] || { echo "::error::plugins replaced lerobot $wanted with $got"; exit 1; }
           uv pip list | grep -iE "^(lerobot|torch|rby1)"
 
       - name: pytest
