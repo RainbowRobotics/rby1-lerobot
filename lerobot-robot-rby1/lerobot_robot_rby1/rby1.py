@@ -114,6 +114,10 @@ class Rby1(Robot):
     # lerobot's rollout can hold the robot in every action mode, including EE
     # and mobile-base configs that the generic position hold rejects.
     supports_command_hold = True
+    # lerobot-record (>= 0.7.1) stores what send_action() returns instead of the
+    # teleop action: the targets after joint-limit, gripper and base clamping,
+    # every action key in the action's units. These are commands, not measurements.
+    record_sent_action = True
 
     def __init__(self, config: Rby1Config) -> None:
         super().__init__(config)
@@ -944,20 +948,21 @@ class Rby1(Robot):
         """
         if not self._config.use_gripper or self._gripper is None:
             return {}
-        current_gripper = np.asarray(self._gripper.get_positions(), dtype=np.float64)
-        gripper_target = current_gripper.copy()
-        sent: dict[str, float] = {}
+        gripper_target = np.asarray(self._gripper.get_positions(), dtype=np.float64).copy()
+        keys: dict[int, str] = {}
         for idx, (side, enabled) in enumerate(
             (("right", self._config.use_right_arm), ("left", self._config.use_left_arm))
         ):
             if not enabled:
                 continue
-            key = f"{side}_gripper_0{POS_SUFFIX}"
+            keys[idx] = key = f"{side}_gripper_0{POS_SUFFIX}"
             if key in action:
                 gripper_target[idx] = 1.0 - float(action[key])
-            sent[key] = float(1.0 - gripper_target[idx])
+        # Clipped here, not only inside set_positions(), so the returned
+        # targets are the ones applied (lerobot-record stores them).
+        gripper_target = np.clip(gripper_target, 0.0, 1.0)
         self._gripper.set_positions(gripper_target)
-        return sent
+        return {key: float(1.0 - gripper_target[idx]) for idx, key in keys.items()}
 
     def _base_velocity_from_action(self, action: dict[str, Any]) -> tuple[np.ndarray, float]:
         """SE2 base command (linear xy, yaw rate) from an action, clamped to the limits."""

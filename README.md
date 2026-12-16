@@ -297,6 +297,11 @@ Keys follow the LeRobot naming convention:
 | Joint torque (`use_torque`) | `<joint>.torque` | `right_arm_0.torque` |
 | End-effector pose (`action_mode="ee"`) | `<group>_ee.{x,y,z,wx,wy,wz}` | `right_ee.x` |
 
+`lerobot-record` stores the action the robot applied, not the one the teleoperator
+sent: joint targets clipped to the robot's joint limits, gripper targets clipped to
+0..1 and base velocities clamped to `mobile_base_max_*`. These are commands, not
+measured positions (those are in the observation).
+
 > [!WARNING]
 > Datasets recorded before the `.pos` suffix was introduced use bare keys
 > (`right_arm_0`). Feature names must match to append episodes, so **start a new
@@ -528,6 +533,10 @@ Changes in 0.4.0:
 - **Requires lerobot 0.7.1** (`lerobot>=0.7.1,<0.8`). To stay on lerobot 0.7.0, use the
   `v0.3.1` tag and the install steps in its README
   (`git clone --branch v0.3.1 https://github.com/rainbowrobotics/rby1-lerobot.git`).
+- **Recorded actions are the applied commands** (LeRobot's `record_sent_action`): targets
+  outside the joint limits, the gripper range or the base speed limits are stored as
+  clamped, so a policy learns what the robot did. Datasets recorded with 0.3.x hold the
+  teleoperator's actions; the robot profile check reports this as a warning.
 
 - **arm_6 impedance defaults halved** for the corrected arm_6 torque constant of the rby1
   core (0.0414 N·m/A; older cores use 0.0837 and report and command arm_6 torque at twice

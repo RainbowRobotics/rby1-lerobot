@@ -262,12 +262,16 @@ def plugin_constants(version: str) -> dict[str, Any]:
     from . import command_builders as cb
     from . import constants as c
     from .constants import ready_pose_for_version
+    from .rby1 import Rby1
 
     body, right, left, head = ready_pose_for_version(version)
     return to_jsonable(
         {
             "ready_pose": {"body": body, "head": head},
             "joint_command_hold_time": cb._CONTROL_HOLD_TIME,
+            # True: recorded actions are the clamped commands (plugin >= 0.4.0),
+            # not the teleop actions.
+            "record_sent_action": Rby1.record_sent_action,
             "gripper": {
                 "homing_torque": c.GRIPPER_HOMING_TORQUE,
                 "position_torque": c.GRIPPER_POSITION_TORQUE,
