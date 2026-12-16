@@ -373,7 +373,7 @@ class Rby1(Robot):
                 # Left enabled by an earlier session: the PID gains below need
                 # Idle, and the enable below then applies this session's mode.
                 logger.info("RB-Y1 control manager is already enabled; disabling it to read the PID gains.")
-                self._disable_control_manager()
+                self._disable_control_manager(cancel_running=True)
             # The joint drivers' PID gains belong in the profile, and the core
             # serves them only while the control manager is Idle: read them now.
             self._pid_gains = rprofile.read_pid_gains(self._robot)
@@ -490,12 +490,12 @@ class Rby1(Robot):
         self._restore_fns = []
 
         if self._robot is not None:
-            # Cancel the command stream before disabling the control manager;
-            # disabling with a live stream leaves the manager in a fault state
-            # that the next session then has to clear.
+            # Cancel the command stream before disabling the control manager:
+            # the core refuses to disable while its command is still active,
+            # which it stays for a moment after the cancel (the disable waits).
             if self._stream is not None:
                 attempt("cancel command stream", self._stream.cancel)
-            attempt("disable control manager", self._robot.disable_control_manager)
+            attempt("disable control manager", lambda: self._disable_control_manager(cancel_running=False))
             if self._config.use_gripper:
                 for side in ("right", "left"):
                     attempt(
@@ -520,19 +520,21 @@ class Rby1(Robot):
         self._resolved_model = None
         self._resolved_version = None
 
-    def _disable_control_manager(self, timeout_sec: float = 2.0) -> bool:
+    def _disable_control_manager(self, *, cancel_running: bool, timeout_sec: float = 2.0) -> bool:
         """Bring an enabled control manager to Idle; True if it is Idle.
 
         The core refuses to disable while a command is executing (and logs an
-        error on the robot). A command still running at connect belongs to an
-        earlier client, so it is cancelled first, as move_to_ready_pose() would
-        do next anyway, and the disable waits until it has ended.
+        error on the robot), so the disable waits until it has ended.
+        ``cancel_running``: at connect a running command belongs to an earlier
+        client and is cancelled first, as move_to_ready_pose() would do next
+        anyway. At disconnect the command stream was just cancelled, and its
+        command ends a moment later on its own.
         """
         import rby1_sdk as rby
 
         cm = rby.ControlManagerState
         state = self._robot.get_control_manager_state()
-        if state.state == cm.State.Enabled and state.control_state != cm.ControlState.Idle:
+        if cancel_running and state.state == cm.State.Enabled and state.control_state != cm.ControlState.Idle:
             logger.warning(f"RB-Y1 control manager is executing a command ({state.control_state}); cancelling it.")
             self._robot.cancel_control()
         deadline = time.monotonic() + timeout_sec

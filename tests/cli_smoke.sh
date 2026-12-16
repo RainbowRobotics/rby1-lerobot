@@ -71,6 +71,8 @@ assert d['robot_config'] and d['core_parameters'] and d['teleop']['type']=='rby1
 g=d['robot']['pid_gains']; assert g and all(isinstance(v, list) for v in g.values()), g" "$PROFILE"
 check profile_matches grep -q "matches the reference profile" "$WORK/rollout.log"
 check profile_diff rby1-profile diff "$WORK/ds" "$PROFILE"
+# Every disconnect above must have disabled the control manager (the core refuses while a command is active).
+check cm_disabled bash -c '! grep -H "control manager could not be disabled" "$0"/*.log' "$WORK"
 
 # Remote inference (lerobot >= 0.7.0): serve the smoke checkpoint on loopback and run
 # lerobot-rollout --inference.type=remote against it. Skipped when lerobot[remote] is absent.

@@ -58,6 +58,31 @@ def test_disconnect_cancels_stream_before_disabling(monkeypatch) -> None:
     assert order == ["cancel", "disable"]
 
 
+@pytest.mark.parametrize("action_mode", ["joint", "ee"])
+def test_disconnect_leaves_the_control_manager_idle(action_mode) -> None:
+    """The cancelled stream's command ends a moment after the cancel, and the core
+    refuses to disable until then (the fake does the same): disconnect waits."""
+    robot = _robot(move_to_ready_on_connect=False, use_gripper=False, action_mode=action_mode)
+    robot.connect()
+    fake = robot._robot
+    obs = robot.get_observation()
+    robot.send_action({key: float(obs[key]) for key in robot.action_features})
+    assert fake.get_control_manager_state().control_state == rby.ControlManagerState.ControlState.Executing
+    robot.disconnect()
+    assert fake.get_control_manager_state().state == rby.ControlManagerState.State.Idle
+
+
+def test_disconnect_does_not_cancel_controls() -> None:
+    """Only connect() takes over another client's command; disconnect just waits for its own stream."""
+    robot = _robot(move_to_ready_on_connect=False, use_gripper=False)
+    robot.connect()
+    obs = robot.get_observation()
+    robot.send_action({key: float(obs[key]) for key in robot.action_features})
+    n = len(rby.CALL_LOG)
+    robot.disconnect()
+    assert "cancel_control" not in _calls_since(n)
+
+
 def test_ready_pose_failure_fails_connect(monkeypatch) -> None:
     monkeypatch.setattr(rby.FakeRobot, "wait_for_control_ready", lambda self, timeout_ms: False)
     robot = _robot(use_gripper=False)
