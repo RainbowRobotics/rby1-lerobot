@@ -65,6 +65,9 @@ pip install 'lerobot[core_scripts]==0.7.1'
 #    pip install -e ".[core_scripts]"
 #    Add the `training` extra (e.g. 'lerobot[core_scripts,training]') to train
 #    policies with lerobot-train on the same machine.
+#    lerobot-train logs each run with Trackio, synced to the private Hub Space
+#    <user>/lerobot-trackio when you are logged in; --trackio.push_to_hub=false keeps
+#    runs local, --trackio.enable=false turns logging off.
 #    LeRobot 0.7.1 installs CUDA 13 torch wheels on Linux (NVIDIA driver >= 580.65).
 #    On a machine without a GPU (e.g. the UPC) install CPU torch first, or with uv:
 #    UV_TORCH_BACKEND=cpu uv pip install 'lerobot[core_scripts]==0.7.1'
@@ -143,6 +146,38 @@ lerobot-teleoperate \
 
 Replace `XXXXXXXXX` with your RealSense serial number. You can add `right` and
 `left` cameras using the same pattern.
+
+### Mobile base (keyboard or gamepad)
+
+On a robot with a mobile base, set `--robot.use_mobile_base=true` and drive the base
+with LeRobot's composite teleoperator: a keyboard or gamepad for the base, and
+optionally the leader arm for the arms. Joints that no device commands hold the
+position they had when the session started.
+
+```bash
+lerobot-teleoperate \
+  --robot.type=rby1 \
+  --robot.address=192.168.30.1:50051 \
+  --robot.use_mobile_base=true \
+  --teleop.type=composite \
+  --teleop.base.type=keyboard \
+  --teleop.arm.type=rby1_leader_arm \
+  --teleop.arm.robot_address=192.168.30.1:50051
+```
+
+- Keys: W / S forward and back, A / D left and right, Z / X turn left and right,
+  `+` / `-` speed preset (0.1 / 0.2 / 0.3 m/s and 30 / 60 / 90 deg/s by default; change them with
+  `--teleop.mapping.linear_speeds='[0.05,0.1,0.2]' --teleop.mapping.angular_speeds='[15,30,45]'`).
+- The keyboard needs a desktop session (X11). On a headless UPC use a gamepad
+  (`pip install 'lerobot[gamepad]'`): `--teleop.base.type=gamepad --teleop.base.use_gripper=false`,
+  maximum speeds with `--teleop.mapping.type=gamepad --teleop.mapping.linear_speed=0.3
+  --teleop.mapping.angular_speed=40`.
+- Omit `--teleop.arm.*` to drive only the base. The same flags work with `lerobot-record`.
+- Base actions follow the LeRobot convention: `x.vel` / `y.vel` in m/s (body frame, x forward,
+  y left) and `theta.vel` in deg/s, counter-clockwise positive. The robot clamps them to
+  `mobile_base_max_linear_velocity` (m/s) and `mobile_base_max_angular_velocity` (rad/s, so
+  the default 1.4 is about 80 deg/s), and stops the base `mobile_base_hold_time` after the
+  actions stop.
 
 ## Record Data and upload to HF
 
@@ -533,6 +568,19 @@ Changes in 0.4.0:
 - **Requires lerobot 0.7.1** (`lerobot>=0.7.1,<0.8`). To stay on lerobot 0.7.0, use the
   `v0.3.1` tag and the install steps in its README
   (`git clone --branch v0.3.1 https://github.com/rainbowrobotics/rby1-lerobot.git`).
+- **`theta.vel` is deg/s** (was rad/s), the LeRobot mobile-base convention, so LeRobot's
+  keyboard / gamepad base teleop (see [Mobile base](#mobile-base-keyboard-or-gamepad)) turns
+  the base at the speed it asks for. `mobile_base_max_angular_velocity` stays in rad/s.
+  The VR teleoperator sends the same rotation speed as before, now in deg/s. Code that
+  sends `theta.vel` itself must convert (`math.degrees`).
+- **Mobile-base datasets recorded with 0.3.x hold `theta.vel` in rad/s.** Their robot profile
+  is rejected by `--robot.profile_in` and by recording more episodes into them. Keep using
+  `v0.3.1` with such a dataset, or multiply its `theta.vel` column by 180/π and set
+  `"format_version": 3` in its `meta/rby1_profile.json`. Datasets without the base are not
+  affected.
+- **Semantics string ends in `-v2`** (e.g. `rby1-a-v12-radians-gripper01-v2`) for new
+  datasets. Existing datasets keep the string in their profile, so their
+  `rby1-profile server-config` output still matches.
 - **Recorded actions are the applied commands** (LeRobot's `record_sent_action`): targets
   outside the joint limits, the gripper range or the base speed limits are stored as
   clamped, so a policy learns what the robot did. Datasets recorded with 0.3.x hold the
