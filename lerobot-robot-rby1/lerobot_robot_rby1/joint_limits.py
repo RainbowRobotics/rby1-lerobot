@@ -26,6 +26,11 @@ class RobotJointLimits:
     torso: Limits
     right_arm: Limits
     left_arm: Limits
+    # The robot's own get_robot_info() strings (e.g. "M", "v1.3"), None when unread. ``version``
+    # above is normalised and falls back to the default for a version this package does not
+    # support (an M v1.4 reads "1.2"), so a decision on the real robot version needs these.
+    robot_model_name: str | None = None
+    robot_model_version: str | None = None
 
 
 def read_joint_limits(address: str, connect_timeout_sec: float = 3.0) -> RobotJointLimits:
@@ -63,12 +68,15 @@ def read_joint_limits(address: str, connect_timeout_sec: float = 3.0) -> RobotJo
                 idx = list(getattr(robot_model, f"{name}_idx"))
                 return q_lower[idx], q_upper[idx]
 
+            robot_model_name, robot_model_version = _raw_model_info(robot)
             return RobotJointLimits(
                 model=model,
                 version=version,
                 torso=group("torso"),
                 right_arm=group("right_arm"),
                 left_arm=group("left_arm"),
+                robot_model_name=robot_model_name,
+                robot_model_version=robot_model_version,
             )
         except Exception as exc:
             raise RuntimeError(f"Could not read the joint limits from RB-Y1 at '{address}': {exc}") from exc
@@ -77,3 +85,18 @@ def read_joint_limits(address: str, connect_timeout_sec: float = 3.0) -> RobotJo
             robot.disconnect()
         except Exception:
             pass
+
+
+def _raw_model_info(robot) -> tuple[str | None, str | None]:
+    """``(robot_model_name, robot_model_version)`` as the robot reports them, or Nones.
+
+    Not fatal: the limits are still valid without them, and callers treat None as unknown.
+    """
+    try:
+        info = robot.get_robot_info()
+    except Exception:
+        return None, None
+    return (
+        str(getattr(info, "robot_model_name", "") or ""),
+        str(getattr(info, "robot_model_version", "") or ""),
+    )

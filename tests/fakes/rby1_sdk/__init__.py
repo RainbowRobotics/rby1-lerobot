@@ -233,12 +233,14 @@ class _Future:
 
 
 class _RobotInfo:
+    # As the core reports them: robot_model_name "A" / "M" / "UB", robot_model_version
+    # lower-case "v<major>.<minor>", and the deprecated robot_version equal to the model name.
     def __init__(self, name, version):
         self.robot_model_name = name
         self.robot_model_version = version
         self.sdk_version = __version__
         self.version = "0.0.0+fake-core"
-        self.robot_version = version
+        self.robot_version = name
 
 
 class _RobotState:
@@ -394,7 +396,7 @@ class FakeRobot:
     def get_robot_info(self):
         return _RobotInfo(
             os.environ.get("RBY1_FAKE_MODEL", self._model_name.upper()),
-            os.environ.get("RBY1_FAKE_VERSION", "1.2"),
+            os.environ.get("RBY1_FAKE_VERSION", "v1.2"),
         )
 
     def model(self):

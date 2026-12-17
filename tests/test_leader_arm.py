@@ -41,7 +41,7 @@ def test_connect_reads_the_limits_and_clips_the_output() -> None:
 def test_output_follows_the_connected_robot(monkeypatch) -> None:
     """M v1.3 has a narrower wrist than the older robots."""
     monkeypatch.setenv("RBY1_FAKE_MODEL", "M")
-    monkeypatch.setenv("RBY1_FAKE_VERSION", "1.3")
+    monkeypatch.setenv("RBY1_FAKE_VERSION", "v1.3")
     monkeypatch.setitem(rby.JOINT_Q_LIMITS, "right_arm_5", (-0.872664626, 0.872664626))
     leader = _with_limits(version="1.3")
     leader._right_q = np.array([0.0, -0.5, 0.0, -1.0, 0.0, 1.5, 0.0])
@@ -87,7 +87,7 @@ def test_torso_target_is_checked_against_the_robot() -> None:
 
 def test_version_mismatch_is_a_warning(monkeypatch, caplog) -> None:
     monkeypatch.setenv("RBY1_FAKE_MODEL", "M")
-    monkeypatch.setenv("RBY1_FAKE_VERSION", "1.3")
+    monkeypatch.setenv("RBY1_FAKE_VERSION", "v1.3")
     with caplog.at_level(logging.WARNING):
         _with_limits(version="1.2")
     assert "reports version '1.3' but teleop.version is '1.2'" in caplog.text
