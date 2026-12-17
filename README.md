@@ -95,9 +95,24 @@ pip install 'lerobot[intelrealsense]==0.7.1'
 pip install pyrealsense2-2.56.5-cp312-cp312-linux_aarch64.whl
 ```
 
-The leader arm needs the SDK's leader-arm URDF. The `rby1-sdk` PyPI wheel does not
-ship it; pass `--teleop.leader_arm_model_path=<rby1-sdk checkout>/models/leader_arm/model.urdf`
-(or set `RBY1_LEADER_ARM_MODEL`) if `connect()` reports that it cannot find the model.
+The leader arm needs the SDK's URDF of the attached leader arm. There are two:
+`leader_arm` (original wrist) and `leader_arm_ypr` (YPR wrist, shipped with Model M v1.3
+and v1.4). By default (`--teleop.leader_arm_model=auto`) `connect()` asks the robot at
+`--teleop.robot_address` for its model and version and picks the matching one; pass
+`--teleop.leader_arm_model=leader_arm` or `leader_arm_ypr` to choose it yourself (e.g. a
+swapped leader arm). `leader_arm_ypr` needs an `rby1-sdk` with mimic joint support (the
+release that adds `rby1_sdk.upc.select_leader_arm_model`); with an older SDK `auto` stays
+on `leader_arm` with a warning and an explicit `leader_arm_ypr` is refused before anything
+is powered. The URDF is looked up in `--teleop.leader_arm_models_dir`, the installed
+`rby1-sdk`, an `rby1-sdk` source checkout and `~/rby1-sdk/models`; if `connect()` reports
+that it cannot find it, pass `--teleop.leader_arm_models_dir=<rby1-sdk checkout>/models`
+or the file itself with `--teleop.leader_arm_model_path` (or `RBY1_LEADER_ARM_MODEL`).
+Earlier releases told everyone to set that path to `leader_arm`: on a Model M v1.3/v1.4
+remove it so that `auto` can pick `leader_arm_ypr` (`connect()` warns when it is still set).
+
+With the YPR wrist leader arm, set `--teleop.version=1.3` (also on a Model M v1.4): the
+v1.2 init pose puts `J5_Wrist_Pitch_R` / `J12_Wrist_Pitch_L` at −65°, past the YPR wrist's
+±50°, and `connect()` refuses it before the 12 V supply is switched on.
 
 ## Cameras (Optional)
 
@@ -309,7 +324,12 @@ see [Keeping robots consistent](#keeping-robots-consistent-robot-profile).
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `version` | `"1.2"` | Robot version of the paired follower (sets init pose) |
+| `version` | `"1.2"` | Robot version of the paired follower (sets init pose). Use `"1.3"` with the YPR wrist leader arm |
+| `leader_arm_model` | `"auto"` | Attached leader arm: `leader_arm` (original wrist), `leader_arm_ypr` (YPR wrist) or `auto` (from the robot's model and version: Model M v1.3 / v1.4 → `leader_arm_ypr`, others → `leader_arm`; no robot information → `leader_arm` with a warning) |
+| `leader_arm_models_dir` | `None` | Directory with `<model>/model.urdf`, searched before the installed `rby1-sdk`, an `rby1-sdk` source checkout and `~/rby1-sdk/models` |
+| `leader_arm_model_path` | `None` | The leader arm URDF file itself; wins over `RBY1_LEADER_ARM_MODEL` and the search above. With `leader_arm_model=auto` its model is its folder name, but a URDF with `<mimic>` joints is always `leader_arm_ypr` |
+| `right_wrist_offset_deg` / `left_wrist_offset_deg` | model default | Zero offset of the last joint (robot `arm_6` = leader + offset): +90° / −90° for `leader_arm`, 0° / 0° for `leader_arm_ypr` |
+| `right_init_q_deg` / `left_init_q_deg` | robot ready pose | Leader init pose (deg): the robot's ready pose for `version` minus the wrist offset. It must lie inside the leader arm URDF's joint limits, or `connect()` fails before the 12 V supply is switched on |
 | `use_right_arm` | `True` | Read right arm joints |
 | `use_left_arm` | `True` | Read left arm joints |
 | `use_torso` | `False` | Output a fixed torso target (set it together with `--robot.use_torso=true`) |
@@ -324,7 +344,7 @@ see [Keeping robots consistent](#keeping-robots-consistent-robot-profile).
 | `robot_address` | `"192.168.30.1:50051"` | Address of the robot the leader arm drives: used to switch on the 12 V supply and to read the joint limits |
 | `auto_power_on_12v` | `True` | Switch on the robot's 12 V supply (leader arm power) on `connect()` |
 | `require_robot_joint_limits` | `True` | Fail `connect()` when the joint limits cannot be read from the robot. `False`: warn and output targets without clipping (leader arm used without a robot) |
-| `min_q_deg` / `max_q_deg` | leader arm range (14 values, right `arm_0..6` then left) | Where the leader arm's joints push back (deg, leader frame). At `connect()` they are narrowed to the robot's joint limits, `arm_6` shifted by the wrist offset (`right_wrist_offset_deg` / `left_wrist_offset_deg`), so the barrier sits where the robot stops. The `arm_6` defaults (right −260…80°, left −80…260°) cover the full robot range |
+| `min_q_deg` / `max_q_deg` | leader arm range (14 values, right `arm_0..6` then left) | Where the leader arm's joints push back (deg, leader frame). At `connect()` they are narrowed to the robot's joint limits, `arm_6` shifted by the wrist offset (`right_wrist_offset_deg` / `left_wrist_offset_deg`), so the barrier sits where the robot stops. `leader_arm`: the `arm_6` defaults (right −260…80°, left −80…260°) cover the full robot range. `leader_arm_ypr`: `arm_5` ±50°, `arm_6` ±85° (the YPR wrist range) |
 
 Joint limits are not stored in the plugins. The robot plugin and the leader arm both read
 them from the robot (its URDF, so they match the model and version) at `connect()` and
@@ -617,6 +637,14 @@ Changes in 0.4.0:
   used only if its arm is on too: with `use_<side>_arm=false` its gripper is no longer
   powered and homed at connect, so it may be absent. The observation / action keys of
   existing configurations do not change; profiles without the flags read as both on.
+- **The leader arm model is chosen from the robot** (`leader_arm_model`, default `auto`):
+  a Model M v1.3 / v1.4 gets the YPR wrist leader arm (`leader_arm_ypr`, needs an `rby1-sdk`
+  with mimic joint support), every other robot `leader_arm` as before. The YPR wrist has no
+  wrist offset: `right_wrist_offset_deg` / `left_wrist_offset_deg`, the init pose and
+  `min_q_deg` / `max_q_deg` now default to the chosen model's values (`None` in the config);
+  explicit values still win, and with `leader_arm` nothing changes. The model, URDF and init
+  pose are checked before the 12 V supply is switched on, and the profile's `teleop` section
+  records what was chosen (`leader_arm`).
 - **The leader arm's barrier follows the robot's joint limits** (`min_q_deg` / `max_q_deg`
   intersected with the robot limits, `arm_6` shifted by the wrist offset), and the `arm_6`
   defaults widen to right −260…80°, left −80…260° (were ±155°), so the
