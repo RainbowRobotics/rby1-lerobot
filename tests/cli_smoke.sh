@@ -53,6 +53,9 @@ run teleoperate 1 lerobot-teleoperate "${ROBOT[@]}" --robot.cameras="$CAM" "${TE
 # Per-side gripper switch: robot and teleoperator features must still match.
 run teleoperate_no_left_gripper 1 lerobot-teleoperate "${ROBOT[@]}" "${TELEOP[@]}" \
   --robot.use_left_gripper=false --teleop.use_left_gripper=false --teleop_time_s=2 --fps=30
+# Model M v1.3 ships with the YPR wrist leader arm: auto-selected from the robot's version.
+run teleoperate_ypr 1 env RBY1_FAKE_MODEL=M RBY1_FAKE_VERSION=v1.3 \
+  lerobot-teleoperate "${ROBOT[@]}" "${TELEOP[@]}" --teleop.version=1.3 --teleop_time_s=2 --fps=30
 # Record against a control manager an earlier session left enabled, mid-command:
 # connect() must bring it to Idle to read the PID gains (checked in profile_recorded).
 run record 1 env RBY1_FAKE_CM_ENABLED=1 RBY1_FAKE_CM_BUSY_POLLS=3 \
@@ -76,6 +79,7 @@ check() {
   local name=$1; shift
   if "$@" >>"$WORK/$name.log" 2>&1; then echo "PASS $name"; else echo "FAIL $name"; failed+=("$name"); fi
 }
+check leader_arm_ypr_selected grep -q "Leader arm model: leader_arm_ypr (auto: M v1.3)" "$WORK/teleoperate_ypr.log"
 check profile_recorded python -c "import json,sys; d=json.load(open(sys.argv[1])); \
 assert d['robot_config'] and d['core_parameters'] and d['teleop']['type']=='rby1_leader_arm'; \
 g=d['robot']['pid_gains']; assert g and all(isinstance(v, list) for v in g.values()), g" "$PROFILE"

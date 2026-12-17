@@ -9,9 +9,9 @@ from .constants import (
     ARM_DOF,
     SUPPORTED_LEADER_VERSIONS,
     TORSO_DOF,
-    leader_init_pose_for_version,
     leader_torso_target_for_version,
 )
+from .leader_arm_model import LEADER_ARM_MODEL_CHOICES, LeaderArmSettings, leader_arm_settings
 
 _LEADER_DOF = 2 * ARM_DOF  # 14
 
@@ -29,8 +29,20 @@ class Rby1LeaderArmConfig(TeleoperatorConfig):
     """
 
     # ── Leader arm device ─────────────────────────────────────────────
-    # Path to the leader arm URDF model (required for gravity compensation).
-    # If None, auto-detected relative to the rby1_sdk installation.
+    # Which leader arm is attached: "leader_arm" (original wrist),
+    # "leader_arm_ypr" (YPR wrist) or "auto". "auto" asks rby1-sdk with the
+    # robot's reported model and version (Model M v1.3 / v1.4 ship with the
+    # YPR wrist leader arm, every other robot with leader_arm); without robot
+    # information, or with an rby1-sdk that cannot load leader_arm_ypr, it is
+    # leader_arm (with a warning). An explicit value works on any robot.
+    leader_arm_model: str = "auto"
+    # Directory holding <model>/model.urdf, searched before the rby1-sdk
+    # package, an rby1-sdk source checkout and ~/rby1-sdk/models.
+    leader_arm_models_dir: str | None = None
+    # Path to the leader arm URDF itself (gravity compensation); wins over
+    # $RBY1_LEADER_ARM_MODEL, leader_arm_models_dir and the search above. The
+    # model it is for comes from leader_arm_model, or (with "auto") from its
+    # folder name, else <mimic> joints mean leader_arm_ypr.
     leader_arm_model_path: str | None = None
 
     # RB-Y1 firmware version this leader arm is paired with. Selects the
@@ -92,34 +104,28 @@ class Rby1LeaderArmConfig(TeleoperatorConfig):
     init_duration: float = 5.0
 
     # Init (ready) pose for each side in degrees.
-    # When left as None, the pose is derived from the follower robot's ready
+    # When left as None, connect() derives it from the follower robot's ready
     # pose for `version` (see leader_init_pose_for_version), with the wrist
-    # offset subtracted so the robot lands exactly on its ready pose.
+    # offset subtracted so the robot lands exactly on its ready pose. It must
+    # lie inside the leader arm URDF's joint limits, or connect() fails before
+    # the 12V rail is switched on.
     right_init_q_deg: List[float] | None = None
     left_init_q_deg: List[float] | None = None
 
     # ── Leader arm joint limits (14 DOF, degrees) ─────────────────────
-    # Indices 0-6: right arm, 7-13: left arm.
+    # Indices 0-6: right arm, 7-13: left arm. None -> the default of the
+    # leader arm model (see leader_arm_model.LEADER_ARM_MODEL_DEFAULTS).
     # Leader frame (what the leader arm reads). At connect() they are
     # intersected with the robot's limits shifted back by the wrist offset
     # (robot = leader + offset on joint 6), so the barrier starts where the
-    # robot target would be clipped. Joint 6 (indices 6, 13) is the v1.2
-    # robot limit (+-170 deg) minus the default wrist offset (R +90, L -90),
-    # so the leader covers the robot's full range. The leader servos run in
-    # current control mode, which reports multi-turn positions, so bounds
-    # past +-180 deg are valid.
-    min_q_deg: List[float] = field(
-        default_factory=lambda: [
-            -180, -60, -15, -150, -180,  -90, -260,
-            -180,  35, -105, -150, -180,  -90,  -80,
-        ]
-    )
-    max_q_deg: List[float] = field(
-        default_factory=lambda: [
-            180, -35, 105, 1,  180, 110,  80,
-            180,  60, 15, 1,  180, 110, 260,
-        ]
-    )
+    # robot target would be clipped. leader_arm: joint 6 (indices 6, 13) is
+    # -260..80 (R) / -80..260 (L), the v1.2 robot limit (+-170 deg) minus the
+    # wrist offset (R +90, L -90), so the leader covers the robot's full
+    # range; its servos run in current control mode, which reports multi-turn
+    # positions, so bounds past +-180 deg are valid. leader_arm_ypr: the YPR
+    # wrist range, joint 5 +-50 and joint 6 +-85 deg.
+    min_q_deg: List[float] | None = None
+    max_q_deg: List[float] | None = None
 
     # ── Leader arm torque / safety parameters ─────────────────────────
     # Maximum torque applied per joint (Nm).
@@ -152,9 +158,10 @@ class Rby1LeaderArmConfig(TeleoperatorConfig):
 
     # ── Wrist offset (leader → robot mapping) ────────────────────────
     # Mechanical zero-offset for the last joint of each arm (degrees).
-    # Leader-arm reads 0 → robot receives +offset.
-    right_wrist_offset_deg: float = 90.0
-    left_wrist_offset_deg: float = -90.0
+    # Leader-arm reads 0 → robot receives +offset. None -> the leader arm
+    # model's: R +90 / L -90 for leader_arm, 0 / 0 for leader_arm_ypr.
+    right_wrist_offset_deg: float | None = None
+    left_wrist_offset_deg: float | None = None
 
     # ── Gripper trigger ───────────────────────────────────────────────
     # Raw trigger range is [0, gripper_trigger_max].
@@ -191,24 +198,30 @@ class Rby1LeaderArmConfig(TeleoperatorConfig):
             )
         self.version = version
 
-        default_right, default_left = leader_init_pose_for_version(
-            version,
-            self.right_wrist_offset_deg,
-            self.left_wrist_offset_deg,
-        )
-        if self.right_init_q_deg is None:
-            self.right_init_q_deg = default_right
-        if self.left_init_q_deg is None:
-            self.left_init_q_deg = default_left
+        model = (self.leader_arm_model or "").strip().lower()
+        if model not in LEADER_ARM_MODEL_CHOICES:
+            raise ValueError(
+                f"Rby1LeaderArmConfig.leader_arm_model must be one of "
+                f"{LEADER_ARM_MODEL_CHOICES}, got {self.leader_arm_model!r}."
+            )
+        self.leader_arm_model = model
+        if self.leader_arm_models_dir is not None and not self.leader_arm_models_dir.strip():
+            self.leader_arm_models_dir = None
 
         if self.torso_target_deg is None:
             self.torso_target_deg = leader_torso_target_for_version(version)
         self._check_len("torso_target_deg", self.torso_target_deg, TORSO_DOF)
 
-        self._check_len("right_init_q_deg", self.right_init_q_deg, ARM_DOF)
-        self._check_len("left_init_q_deg", self.left_init_q_deg, ARM_DOF)
-        self._check_len("min_q_deg", self.min_q_deg, _LEADER_DOF)
-        self._check_len("max_q_deg", self.max_q_deg, _LEADER_DOF)
+        # The rest of the model-dependent values are filled by settings_for() at connect(),
+        # once "auto" is resolved.
+        for name, expected in (
+            ("right_init_q_deg", ARM_DOF),
+            ("left_init_q_deg", ARM_DOF),
+            ("min_q_deg", _LEADER_DOF),
+            ("max_q_deg", _LEADER_DOF),
+        ):
+            if getattr(self, name) is not None:
+                self._check_len(name, getattr(self, name), expected)
         self._check_len("torque_limit", self.torque_limit, _LEADER_DOF)
         self._check_len("viscous_gain", self.viscous_gain, _LEADER_DOF)
         if self.control_frequency <= 0:
@@ -221,6 +234,19 @@ class Rby1LeaderArmConfig(TeleoperatorConfig):
             raise ValueError("return_speed_deg_s must be > 0")
         if self.connect_timeout_sec <= 0:
             raise ValueError("connect_timeout_sec must be > 0")
+
+    def settings_for(self, model: str) -> LeaderArmSettings:
+        """The settings for leader arm ``model``: every field left as None gets its default."""
+        return leader_arm_settings(
+            model,
+            self.version,
+            right_wrist_offset_deg=self.right_wrist_offset_deg,
+            left_wrist_offset_deg=self.left_wrist_offset_deg,
+            right_init_q_deg=self.right_init_q_deg,
+            left_init_q_deg=self.left_init_q_deg,
+            min_q_deg=self.min_q_deg,
+            max_q_deg=self.max_q_deg,
+        )
 
     @staticmethod
     def _check_len(name: str, value: List[float], expected: int) -> None:

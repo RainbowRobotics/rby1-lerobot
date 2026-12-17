@@ -74,12 +74,14 @@ def test_leader_arm_outputs_fixed_torso_target() -> None:
     assert list(leader.action_features) == list(robot.action_features)
     assert list(leader.action_features)[:6] == [f"torso_{i}.pos" for i in range(6)]
 
+    leader._setup = leader._prepare_leader_arm(leader._config, None)  # what connect() decides
     leader._is_connected = True  # get_action only reads the shared state
     action = leader.get_action()
     assert list(action) == list(robot.action_features)
     assert [action[f"torso_{i}.pos"] for i in range(6)] == pytest.approx(list(READY_TORSO))
 
     custom = Rby1LeaderArm(Rby1LeaderArmConfig(use_torso=True, torso_target_deg=[0, 10, -20, 30, 0, 0]))
+    custom._setup = custom._prepare_leader_arm(custom._config, None)
     custom._is_connected = True
     assert custom.get_action()["torso_3.pos"] == pytest.approx(np.deg2rad(30.0))
     # Without use_torso nothing changes.

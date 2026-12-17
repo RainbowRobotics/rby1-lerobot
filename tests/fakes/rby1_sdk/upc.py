@@ -116,3 +116,78 @@ class LeaderArm:
 
 
 MasterArm = LeaderArm
+
+
+# --------------------------------------------------------------------------- #
+# Leader arm model selection: the rby1-sdk API (released with mimic joint
+# support). Tests remove these attributes to act as an older SDK.
+# --------------------------------------------------------------------------- #
+import pathlib as _pathlib
+import re as _re
+
+LeaderArmModelName = "leader_arm"
+LeaderArmYprModelName = "leader_arm_ypr"
+LeaderArmModelAuto = "auto"
+LeaderArmModelNames = [LeaderArmModelName, LeaderArmYprModelName]
+
+_MODELS_DIR = _pathlib.Path(__file__).resolve().parent.parent / "models"
+_VERSION_RE = _re.compile(r"^v?(\d+)\.(\d+)(\.\d+)?([-+].*)?$")
+_YPR_ROBOTS = {("M", 1, 3), ("M", 1, 4)}
+
+
+class LeaderArmModelSelection:
+    def __init__(self, model, reason, fallback):
+        self._model, self._reason, self._fallback = model, reason, fallback
+
+    model = property(lambda self: self._model)
+    reason = property(lambda self: self._reason)
+    fallback = property(lambda self: self._fallback)
+
+    def __repr__(self):
+        return f"LeaderArmModelSelection(model={self.model!r}, reason={self.reason!r}, fallback={self.fallback})"
+
+
+def resolve_leader_arm_model(robot_model_name, robot_model_version=None):
+    if robot_model_version is None:  # the RobotInfo overload
+        info = robot_model_name
+        robot_model_name, robot_model_version = info.robot_model_name, info.robot_model_version
+    _rec("upc.resolve_leader_arm_model", robot_model_name, robot_model_version)
+    # Same check order as rby1-sdk src/upc/leader_arm_model.cpp: name, then version.
+    name = (robot_model_name or "").strip().upper()
+    if name not in ("A", "M", "UB"):
+        return LeaderArmModelSelection(
+            LeaderArmModelName, f"auto: unknown robot model name '{robot_model_name}'", True
+        )
+    raw_version = (robot_model_version or "").strip()
+    version = raw_version.lower()
+    if not version:
+        return LeaderArmModelSelection(LeaderArmModelName, "auto: robot reports no model version", True)
+    match = _VERSION_RE.match(version)
+    if match is None:
+        return LeaderArmModelSelection(
+            LeaderArmModelName, f"auto: malformed robot model version '{robot_model_version}'", True
+        )
+    major, minor = int(match.group(1)), int(match.group(2))
+    if (name, major, minor) == ("M", 1, 0):
+        return LeaderArmModelSelection(LeaderArmModelName, "auto: M v1.0 may be an unversioned build", True)
+    model = LeaderArmYprModelName if (name, major, minor) in _YPR_ROBOTS else LeaderArmModelName
+    return LeaderArmModelSelection(model, f"auto: {name} v{major}.{minor}", False)
+
+
+def select_leader_arm_model(requested="auto", robot_info=None):
+    _rec("upc.select_leader_arm_model", requested)
+    if requested in LeaderArmModelNames:
+        return LeaderArmModelSelection(requested, "explicit", False)
+    if requested != LeaderArmModelAuto:
+        raise ValueError(f"unknown leader arm model '{requested}'")
+    if robot_info is None:
+        return LeaderArmModelSelection(LeaderArmModelName, "auto: no robot info", True)
+    return resolve_leader_arm_model(robot_info)
+
+
+def leader_arm_model_path(model="auto", robot_info=None):
+    folder = select_leader_arm_model(model, robot_info).model
+    candidate = _MODELS_DIR / folder / "model.urdf"
+    if not candidate.is_file():
+        raise FileNotFoundError(f"leader arm model '{folder}' not found; tried {[str(candidate)]}")
+    return candidate

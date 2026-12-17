@@ -191,6 +191,7 @@ def test_leader_arm_matches_the_robot(sides: dict) -> None:
     robot = _robot(**sides)
     leader = Rby1LeaderArm(Rby1LeaderArmConfig(**sides))
     assert list(leader.action_features) == list(robot.action_features)
+    leader._setup = leader._prepare_leader_arm(leader._config, None)  # what connect() decides
     leader._is_connected = True  # get_action only reads the shared state
     assert list(leader.get_action()) == list(robot.action_features)
 
