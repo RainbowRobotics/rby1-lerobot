@@ -330,7 +330,8 @@ def _calls_since(n: int) -> list[str]:
     ("robot", "version", "expected"),
     [
         ("A", "v1.2", "leader_arm"),
-        ("A", "v1.3", "leader_arm"),
+        ("A", "v1.3", "leader_arm_ypr"),  # the version decides, not the model
+        ("UB", "v1.4", "leader_arm_ypr"),
         ("M", "v1.2", "leader_arm"),
         ("M", "v1.3", "leader_arm_ypr"),
         ("M", "v1.4", "leader_arm_ypr"),  # the robot plugin reads it as 1.2; the raw string decides
@@ -423,16 +424,16 @@ def test_missing_urdf_path_fails_before_12v() -> None:
     assert "power_on" not in _calls_since(n) and not leader.is_connected
 
 
-@pytest.mark.parametrize("version", ["v1.3", "v1.4"])
-def test_old_sdk_auto_refuses_a_ypr_robot_before_12v(monkeypatch, old_sdk, version) -> None:
+@pytest.mark.parametrize(("robot", "version"), [("M", "v1.3"), ("M", "v1.4"), ("A", "v1.3")])
+def test_old_sdk_auto_refuses_a_ypr_robot_before_12v(monkeypatch, old_sdk, robot, version) -> None:
     """Falling back to leader_arm would drive J6_Wrist_Yaw2_R / J13_Wrist_Yaw2_L (+-90 deg) past the YPR +-85 deg stop."""
-    _robot(monkeypatch, "M", version)
+    _robot(monkeypatch, robot, version)
     leader = Rby1LeaderArm(Rby1LeaderArmConfig(**BASE, version="1.3", leader_arm_models_dir=str(MODELS_DIR)))
     n = len(rby.CALL_LOG)
     with pytest.raises(ValueError) as err:
         leader.connect()
     message = str(err.value)
-    assert f"The robot (M {version}) ships with the YPR wrist leader arm (leader_arm_ypr)" in message
+    assert f"The robot ({robot} {version}) ships with the YPR wrist leader arm (leader_arm_ypr)" in message
     assert "installed rby1-sdk cannot load its model" in message and "Upgrade rby1-sdk" in message
     assert "--teleop.leader_arm_model=leader_arm." in message
     assert not {"power_on", "upc.initialize_device", "upc.LeaderArm"} & set(_calls_since(n))
@@ -461,7 +462,7 @@ def test_old_sdk_explicit_leader_arm_on_a_ypr_robot_connects(monkeypatch, caplog
     assert "ships with leader_arm_ypr, but the leader arm URDF" in caplog.text
 
 
-@pytest.mark.parametrize(("robot", "version"), [("A", "v1.2"), ("A", "v1.3"), ("M", "v1.2")])
+@pytest.mark.parametrize(("robot", "version"), [("A", "v1.2"), ("UB", "v1.0"), ("M", "v1.2")])
 def test_old_sdk_auto_on_a_robot_without_ypr_is_unchanged(monkeypatch, caplog, old_sdk, robot, version) -> None:
     _robot(monkeypatch, robot, version)
     with caplog.at_level(logging.WARNING):
@@ -603,6 +604,7 @@ def test_config_checks_the_leader_arm_model() -> None:
     ("name", "version"),
     [
         ("A", "v1.2"), ("UB", "v1.0"), ("M", "v1.0"), ("M", "V1.3.0"), ("M", " v1.4-rc1 "),
+        ("A", "v1.3"), ("a", "V1.4"), ("UB", "v1.3"), ("UB", "v1.5"),
         ("m", "1.3"), ("M", ""), ("M", "vv1.3"), ("X", "v1.3"), ("X", ""), ("X", "vv1.3"),
     ],
 )

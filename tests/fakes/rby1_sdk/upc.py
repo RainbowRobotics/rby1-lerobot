@@ -138,7 +138,7 @@ _ASCII_TO_UPPER = str.maketrans("abcdefghijklmnopqrstuvwxyz", "ABCDEFGHIJKLMNOPQ
 _ASCII_TO_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
 _VERSION_RE = _re.compile(r"v?(\d+)\.(\d+)(\.\d+)?([-+][^\n\r]*)?", _re.ASCII)
 _INT32_MAX = 2**31 - 1
-_YPR_ROBOTS = {("M", 1, 3), ("M", 1, 4)}
+_YPR_ROBOT_VERSIONS = {(1, 3), (1, 4)}  # any robot model
 
 
 def _parse_int32(digits):
@@ -185,7 +185,7 @@ def resolve_leader_arm_model(robot_model_name, robot_model_version=None):
         )
     if (name, major, minor) == ("M", 1, 0):
         return LeaderArmModelSelection(LeaderArmModelName, "auto: M v1.0 may be an unversioned build", True)
-    model = LeaderArmYprModelName if (name, major, minor) in _YPR_ROBOTS else LeaderArmModelName
+    model = LeaderArmYprModelName if (major, minor) in _YPR_ROBOT_VERSIONS else LeaderArmModelName
     return LeaderArmModelSelection(model, f"auto: {name} v{major}.{minor}", False)
 
 

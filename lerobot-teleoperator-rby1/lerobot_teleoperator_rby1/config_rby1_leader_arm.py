@@ -31,8 +31,8 @@ class Rby1LeaderArmConfig(TeleoperatorConfig):
     # ── Leader arm device ─────────────────────────────────────────────
     # Which leader arm is attached: "leader_arm" (original wrist),
     # "leader_arm_ypr" (YPR wrist) or "auto". "auto" asks rby1-sdk with the
-    # robot's reported model and version (Model M v1.3 / v1.4 ship with the
-    # YPR wrist leader arm, every other robot with leader_arm); without robot
+    # robot's reported model and version (v1.3 / v1.4 robots of any model ship
+    # with the YPR wrist leader arm, every other robot with leader_arm); without robot
     # information it is leader_arm (with a warning). With an rby1-sdk that
     # cannot load leader_arm_ypr, a robot that ships with it is refused before
     # 12V. An explicit value works on any robot.

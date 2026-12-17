@@ -96,23 +96,24 @@ pip install pyrealsense2-2.56.5-cp312-cp312-linux_aarch64.whl
 ```
 
 The leader arm needs the SDK's URDF of the attached leader arm. There are two:
-`leader_arm` (original wrist) and `leader_arm_ypr` (YPR wrist, shipped with Model M v1.3
-and v1.4). By default (`--teleop.leader_arm_model=auto`) `connect()` asks the robot at
-`--teleop.robot_address` for its model and version and picks the matching one; pass
+`leader_arm` (original wrist) and `leader_arm_ypr` (YPR wrist, shipped with every v1.3
+and v1.4 robot, whatever the model). By default (`--teleop.leader_arm_model=auto`)
+`connect()` asks the robot at `--teleop.robot_address` for its model and version and picks
+the matching one; pass
 `--teleop.leader_arm_model=leader_arm` or `leader_arm_ypr` to choose it yourself (e.g. a
 swapped leader arm). `leader_arm_ypr` needs an `rby1-sdk` with mimic joint support (the
 release that adds `rby1_sdk.upc.select_leader_arm_model`). With an older SDK, `connect()`
-refuses an explicit `leader_arm_ypr`, and also `auto` on a robot that ships with it (Model M
-v1.3/v1.4), before anything is powered: upgrade `rby1-sdk`, or pass
+refuses an explicit `leader_arm_ypr`, and also `auto` on a robot that ships with it (a
+v1.3/v1.4 robot), before anything is powered: upgrade `rby1-sdk`, or pass
 `--teleop.leader_arm_model=leader_arm` if that robot really has the original leader arm.
 Other robots stay on `leader_arm` as before. The URDF is looked up in `--teleop.leader_arm_models_dir`, the installed
 `rby1-sdk`, an `rby1-sdk` source checkout and `~/rby1-sdk/models`; if `connect()` reports
 that it cannot find it, pass `--teleop.leader_arm_models_dir=<rby1-sdk checkout>/models`
 or the file itself with `--teleop.leader_arm_model_path` (or `RBY1_LEADER_ARM_MODEL`).
-Earlier releases told everyone to set that path to `leader_arm`: on a Model M v1.3/v1.4
+Earlier releases told everyone to set that path to `leader_arm`: on a v1.3/v1.4 robot
 remove it so that `auto` can pick `leader_arm_ypr` (`connect()` warns when it is still set).
 
-With the YPR wrist leader arm, set `--teleop.version=1.3` (also on a Model M v1.4): the
+With the YPR wrist leader arm, set `--teleop.version=1.3` (also on a v1.4 robot): the
 v1.2 init pose puts `J5_Wrist_Pitch_R` / `J12_Wrist_Pitch_L` at −65°, past the YPR wrist's
 ±50°, and `connect()` refuses it before the 12 V supply is switched on.
 
@@ -327,7 +328,7 @@ see [Keeping robots consistent](#keeping-robots-consistent-robot-profile).
 | Parameter | Default | Description |
 |-----------|---------|-------------|
 | `version` | `"1.2"` | Robot version of the paired follower (sets init pose). Use `"1.3"` with the YPR wrist leader arm |
-| `leader_arm_model` | `"auto"` | Attached leader arm: `leader_arm` (original wrist), `leader_arm_ypr` (YPR wrist) or `auto` (from the robot's model and version: Model M v1.3 / v1.4 → `leader_arm_ypr`, others → `leader_arm`; no robot information → `leader_arm` with a warning) |
+| `leader_arm_model` | `"auto"` | Attached leader arm: `leader_arm` (original wrist), `leader_arm_ypr` (YPR wrist) or `auto` (from the robot's version: v1.3 / v1.4 of any model → `leader_arm_ypr`, others → `leader_arm`; no robot information → `leader_arm` with a warning) |
 | `leader_arm_models_dir` | `None` | Directory with `<model>/model.urdf`, searched before the installed `rby1-sdk`, an `rby1-sdk` source checkout and `~/rby1-sdk/models` |
 | `leader_arm_model_path` | `None` | The leader arm URDF file itself; wins over `RBY1_LEADER_ARM_MODEL` and the search above. With `leader_arm_model=auto` its model is its folder name, but a URDF with `<mimic>` joints is always `leader_arm_ypr` |
 | `right_wrist_offset_deg` / `left_wrist_offset_deg` | model default | Zero offset of the last joint (robot `arm_6` = leader + offset): +90° / −90° for `leader_arm`, 0° / 0° for `leader_arm_ypr` |
@@ -640,7 +641,7 @@ Changes in 0.4.0:
   powered and homed at connect, so it may be absent. The observation / action keys of
   existing configurations do not change; profiles without the flags read as both on.
 - **The leader arm model is chosen from the robot** (`leader_arm_model`, default `auto`):
-  a Model M v1.3 / v1.4 gets the YPR wrist leader arm (`leader_arm_ypr`, needs an `rby1-sdk`
+  a v1.3 / v1.4 robot (any model) gets the YPR wrist leader arm (`leader_arm_ypr`, needs an `rby1-sdk`
   with mimic joint support), every other robot `leader_arm` as before. The YPR wrist has no
   wrist offset: `right_wrist_offset_deg` / `left_wrist_offset_deg`, the init pose and
   `min_q_deg` / `max_q_deg` now default to the chosen model's values (`None` in the config);

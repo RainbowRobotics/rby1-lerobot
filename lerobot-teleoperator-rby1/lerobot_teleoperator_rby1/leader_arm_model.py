@@ -3,7 +3,7 @@
 RB-Y1 ships two leader arms with the same 14 joint names and order:
 
 * ``leader_arm``     -- the original wrist.
-* ``leader_arm_ypr`` -- the YPR wrist (Model M v1.3 / v1.4). Its URDF has passive
+* ``leader_arm_ypr`` -- the YPR wrist (robot version v1.3 / v1.4, any model). Its URDF has passive
   parallelogram joints with ``<mimic>``, which only an rby1-sdk with mimic joint
   support reduces to 14 DOF.
 
@@ -171,7 +171,8 @@ _ASCII_TO_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopq
 _VERSION_RE = re.compile(r"v?(\d+)\.(\d+)(\.\d+)?([-+][^\n\r]*)?", re.ASCII)
 _INT32_MAX = 2**31 - 1
 _KNOWN_ROBOT_MODEL_NAMES = ("A", "M", "UB")
-_YPR_ROBOTS = {("M", 1, 3), ("M", 1, 4)}
+# (major, minor) of the robot versions that ship with leader_arm_ypr, whatever the robot model.
+_YPR_ROBOT_VERSIONS = {(1, 3), (1, 4)}
 
 
 def _parse_robot_model_version(version: str) -> tuple[int, int] | None:
@@ -209,7 +210,7 @@ def _resolve_without_sdk(robot_model_name: str, robot_model_version: str) -> Lea
         )
     major, minor = version
     label = f"auto: {name} v{major}.{minor}"
-    if (name, major, minor) in _YPR_ROBOTS:
+    if (major, minor) in _YPR_ROBOT_VERSIONS:
         return LeaderArmModelSelection(LEADER_ARM_YPR, label)
     if (name, major, minor) == ("M", 1, 0):
         return LeaderArmModelSelection(LEADER_ARM, f"{label} may be an unversioned build", True)
@@ -378,7 +379,7 @@ def check_init_pose_in_urdf(
     raise ValueError(
         f"The leader arm init pose for teleop.version '{version}' is outside the {model} URDF "
         f"joint limits ({urdf.path}): {joints}. Set --teleop.version to the robot's version "
-        "(e.g. --teleop.version=1.3 for a Model M v1.3/v1.4 with the YPR wrist leader arm), or "
+        "(e.g. --teleop.version=1.3 for a v1.3/v1.4 robot with the YPR wrist leader arm), or "
         "pass --teleop.right_init_q_deg / --teleop.left_init_q_deg, or choose the attached "
         "leader arm with --teleop.leader_arm_model."
     )
