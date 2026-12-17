@@ -423,19 +423,51 @@ def test_missing_urdf_path_fails_before_12v() -> None:
     assert "power_on" not in _calls_since(n) and not leader.is_connected
 
 
-def test_old_sdk_auto_stays_on_leader_arm_with_a_warning(monkeypatch, caplog, old_sdk) -> None:
+@pytest.mark.parametrize("version", ["v1.3", "v1.4"])
+def test_old_sdk_auto_refuses_a_ypr_robot_before_12v(monkeypatch, old_sdk, version) -> None:
+    """Falling back to leader_arm would drive J6_Wrist_Yaw2_R / J13_Wrist_Yaw2_L (+-90 deg) past the YPR +-85 deg stop."""
+    _robot(monkeypatch, "M", version)
+    leader = Rby1LeaderArm(Rby1LeaderArmConfig(**BASE, version="1.3", leader_arm_models_dir=str(MODELS_DIR)))
+    n = len(rby.CALL_LOG)
+    with pytest.raises(ValueError) as err:
+        leader.connect()
+    message = str(err.value)
+    assert f"The robot (M {version}) ships with the YPR wrist leader arm (leader_arm_ypr)" in message
+    assert "installed rby1-sdk cannot load its model" in message and "Upgrade rby1-sdk" in message
+    assert "--teleop.leader_arm_model=leader_arm." in message
+    assert not {"power_on", "upc.initialize_device", "upc.LeaderArm"} & set(_calls_since(n))
+    assert not leader.is_connected
+
+
+def test_old_sdk_explicit_leader_arm_on_a_ypr_robot_connects(monkeypatch, caplog, old_sdk) -> None:
+    """The refusal names the way out: the user says the original leader arm is attached."""
     _robot(monkeypatch, "M", "v1.3")
+    leader = Rby1LeaderArm(
+        Rby1LeaderArmConfig(**BASE, leader_arm_model="leader_arm", leader_arm_models_dir=str(MODELS_DIR))
+    )
+    n = len(rby.CALL_LOG)
+    leader.connect()
+    try:
+        assert (leader._setup.selection.model, leader._setup.selection.reason) == ("leader_arm", "explicit")
+        assert leader._setup.urdf.path == LEADER_ARM_URDF
+    finally:
+        leader.disconnect()
+    assert "upc.initialize_device" in _calls_since(n)
+    # An explicit URDF path keeps working too, with the existing warning.
+    monkeypatch.setenv("RBY1_LEADER_ARM_MODEL", LEADER_ARM_URDF)
     with caplog.at_level(logging.WARNING):
-        setup = _prepare(version="1.3", leader_arm_models_dir=str(MODELS_DIR))
-    assert (setup.selection.model, setup.selection.fallback) == ("leader_arm", True)
-    assert "installed rby1-sdk cannot load it" in caplog.text
-    assert setup.urdf.path == str(MODELS_DIR / "leader_arm" / "model.urdf")
-    # A robot that never had the YPR arm: no warning.
-    _robot(monkeypatch, "A", "v1.2")
-    caplog.clear()
+        setup = _prepare(version="1.3")
+    assert setup.selection.model == "leader_arm"
+    assert "ships with leader_arm_ypr, but the leader arm URDF" in caplog.text
+
+
+@pytest.mark.parametrize(("robot", "version"), [("A", "v1.2"), ("A", "v1.3"), ("M", "v1.2")])
+def test_old_sdk_auto_on_a_robot_without_ypr_is_unchanged(monkeypatch, caplog, old_sdk, robot, version) -> None:
+    _robot(monkeypatch, robot, version)
     with caplog.at_level(logging.WARNING):
         setup = _prepare(leader_arm_models_dir=str(MODELS_DIR))
     assert (setup.selection.model, setup.selection.fallback) == ("leader_arm", False)
+    assert setup.urdf.path == str(MODELS_DIR / "leader_arm" / "model.urdf")
     assert "Leader arm model" not in caplog.text
 
 

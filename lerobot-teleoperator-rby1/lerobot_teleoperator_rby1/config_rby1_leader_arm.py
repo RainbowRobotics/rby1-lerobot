@@ -33,8 +33,9 @@ class Rby1LeaderArmConfig(TeleoperatorConfig):
     # "leader_arm_ypr" (YPR wrist) or "auto". "auto" asks rby1-sdk with the
     # robot's reported model and version (Model M v1.3 / v1.4 ship with the
     # YPR wrist leader arm, every other robot with leader_arm); without robot
-    # information, or with an rby1-sdk that cannot load leader_arm_ypr, it is
-    # leader_arm (with a warning). An explicit value works on any robot.
+    # information it is leader_arm (with a warning). With an rby1-sdk that
+    # cannot load leader_arm_ypr, a robot that ships with it is refused before
+    # 12V. An explicit value works on any robot.
     leader_arm_model: str = "auto"
     # Directory holding <model>/model.urdf, searched before the rby1-sdk
     # package, an rby1-sdk source checkout and ~/rby1-sdk/models.

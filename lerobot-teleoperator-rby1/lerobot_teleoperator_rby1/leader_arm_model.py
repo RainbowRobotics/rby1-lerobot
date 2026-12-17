@@ -47,6 +47,17 @@ OLD_SDK_YPR_ERROR = (
     "URDF with the wrong number of joints. Upgrade rby1-sdk."
 )
 
+
+def _old_sdk_robot_ships_ypr_error(reason: str) -> str:
+    """Refusal for "auto" on a robot that ships leader_arm_ypr while rby1-sdk cannot load it."""
+    return (
+        f"The robot ({reason}) ships with the YPR wrist leader arm ({LEADER_ARM_YPR}), but the "
+        "installed rby1-sdk cannot load its model (no rby1_sdk.upc.select_leader_arm_model, i.e. no "
+        "mimic joint support). Upgrade rby1-sdk. If this robot really has the original leader arm, "
+        f"pass --teleop.leader_arm_model={LEADER_ARM}."
+    )
+
+
 _LEADER_DOF = 2 * ARM_DOF
 
 
@@ -86,8 +97,8 @@ def select_leader_arm_model(
 
     ``robot_model_name`` / ``robot_model_version`` are the robot's own strings
     (e.g. ``"M"``, ``"v1.3"``); both None means no robot information. Raises
-    ``ValueError`` for an unknown name, and for ``leader_arm_ypr`` requested
-    explicitly while the installed rby1-sdk cannot load it.
+    ``ValueError`` for an unknown name, and when the installed rby1-sdk cannot load
+    ``leader_arm_ypr`` but it is requested explicitly or "auto" finds a robot that ships with it.
     """
     requested = (requested or AUTO).strip().lower()
     if requested not in LEADER_ARM_MODEL_CHOICES:
@@ -102,7 +113,7 @@ def select_leader_arm_model(
             selection = upc.resolve_leader_arm_model(robot_model_name or "", robot_model_version or "")
         return _known_model(LeaderArmModelSelection(str(selection.model), str(selection.reason), bool(selection.fallback)))
 
-    # rby1-sdk without the selector: it cannot load leader_arm_ypr, so auto stays on leader_arm.
+    # rby1-sdk without the selector cannot load leader_arm_ypr.
     if requested == LEADER_ARM_YPR:
         raise ValueError(OLD_SDK_YPR_ERROR)
     if requested == LEADER_ARM:
@@ -111,12 +122,10 @@ def select_leader_arm_model(
         return LeaderArmModelSelection(LEADER_ARM, "auto: no robot info", fallback=True)
     local = _resolve_without_sdk(robot_model_name or "", robot_model_version or "")
     if local.model == LEADER_ARM_YPR:
-        return LeaderArmModelSelection(
-            LEADER_ARM,
-            f"{local.reason} ships with leader_arm_ypr, but the installed rby1-sdk cannot load "
-            "it (no rby1_sdk.upc.select_leader_arm_model); upgrade rby1-sdk",
-            fallback=True,
-        )
+        # Every robot in that table ships with the YPR arm, so falling back to leader_arm would run
+        # its init pose (J6_Wrist_Yaw2_R -90 deg, J13_Wrist_Yaw2_L +90 deg) into the YPR wrist's
+        # +-85 deg stop. Refused before 12V; an explicit leader_arm stays possible for a swapped arm.
+        raise ValueError(_old_sdk_robot_ships_ypr_error(local.reason.removeprefix("auto: ")))
     # Same fallbacks as the SDK (an M without a usable version may carry the YPR arm), so the
     # warning does not depend on which rby1-sdk is installed.
     return LeaderArmModelSelection(

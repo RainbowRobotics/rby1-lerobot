@@ -101,9 +101,11 @@ and v1.4). By default (`--teleop.leader_arm_model=auto`) `connect()` asks the ro
 `--teleop.robot_address` for its model and version and picks the matching one; pass
 `--teleop.leader_arm_model=leader_arm` or `leader_arm_ypr` to choose it yourself (e.g. a
 swapped leader arm). `leader_arm_ypr` needs an `rby1-sdk` with mimic joint support (the
-release that adds `rby1_sdk.upc.select_leader_arm_model`); with an older SDK `auto` stays
-on `leader_arm` with a warning and an explicit `leader_arm_ypr` is refused before anything
-is powered. The URDF is looked up in `--teleop.leader_arm_models_dir`, the installed
+release that adds `rby1_sdk.upc.select_leader_arm_model`). With an older SDK, `connect()`
+refuses an explicit `leader_arm_ypr`, and also `auto` on a robot that ships with it (Model M
+v1.3/v1.4), before anything is powered: upgrade `rby1-sdk`, or pass
+`--teleop.leader_arm_model=leader_arm` if that robot really has the original leader arm.
+Other robots stay on `leader_arm` as before. The URDF is looked up in `--teleop.leader_arm_models_dir`, the installed
 `rby1-sdk`, an `rby1-sdk` source checkout and `~/rby1-sdk/models`; if `connect()` reports
 that it cannot find it, pass `--teleop.leader_arm_models_dir=<rby1-sdk checkout>/models`
 or the file itself with `--teleop.leader_arm_model_path` (or `RBY1_LEADER_ARM_MODEL`).
