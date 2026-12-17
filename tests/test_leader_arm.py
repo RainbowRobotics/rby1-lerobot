@@ -613,6 +613,39 @@ def test_old_sdk_mirror_matches_the_sdk_resolver(name, version) -> None:
     assert (mirror.model, mirror.reason, mirror.fallback) == (sdk.model, sdk.reason, sdk.fallback)
 
 
+_LONG_ZERO_PADDED_V13 = "v" + "0" * 5000 + "1.3"
+_LONG_NINES_V3 = "v" + "9" * 5000 + ".3"
+
+
+# What the C++ resolver (src/upc/leader_arm_model.cpp, "C" locale) returns: only ASCII whitespace is
+# trimmed, only ASCII digits are digits, "." stops at \r, and numbers must fit in an int.
+@pytest.mark.parametrize(
+    ("name", "version", "expected"),
+    [
+        ("M\xa0", "v1.3", ("leader_arm", "auto: unknown robot model name 'M\xa0'", True)),
+        ("\u3000M", "v1.3", ("leader_arm", "auto: unknown robot model name '\u3000M'", True)),
+        ("M", "v1.3\xa0", ("leader_arm", "auto: malformed robot model version 'v1.3\xa0'", True)),
+        ("M", "\xa0", ("leader_arm", "auto: malformed robot model version '\xa0'", True)),
+        ("M", "v\u0661.\u0663", ("leader_arm", "auto: malformed robot model version 'v\u0661.\u0663'", True)),
+        ("M", "v\uff11.\uff13", ("leader_arm", "auto: malformed robot model version 'v\uff11.\uff13'", True)),
+        ("M", "v99999999999.3", ("leader_arm", "auto: malformed robot model version 'v99999999999.3'", True)),
+        ("A", "v99999999999.0", ("leader_arm", "auto: malformed robot model version 'v99999999999.0'", True)),
+        ("M", "v1.2147483648", ("leader_arm", "auto: malformed robot model version 'v1.2147483648'", True)),
+        ("M", "v1.3-a\rb", ("leader_arm", "auto: malformed robot model version 'v1.3-a\rb'", True)),
+        ("M", "v2147483647.3", ("leader_arm", "auto: M v2147483647.3", False)),
+        ("\f m\r", "\tV1.4\v", ("leader_arm_ypr", "auto: M v1.4", False)),
+        # Digit runs past int()'s 4300-digit limit: from_chars skips leading zeros, and a run that
+        # long without them is past INT32_MAX.
+        ("M", _LONG_ZERO_PADDED_V13, ("leader_arm_ypr", "auto: M v1.3", False)),
+        ("M", _LONG_NINES_V3, ("leader_arm", f"auto: malformed robot model version '{_LONG_NINES_V3}'", True)),
+    ],
+)
+def test_resolver_copies_are_ascii_only_like_the_sdk(name, version, expected) -> None:
+    for resolve in (lam._resolve_without_sdk, rby.upc.resolve_leader_arm_model):
+        selection = resolve(name, version)
+        assert (selection.model, selection.reason, selection.fallback) == expected, resolve
+
+
 @pytest.mark.parametrize(("version", "reason"), [("v1.0", "may be an unversioned build"), ("", "no model version")])
 def test_old_sdk_auto_warns_where_the_sdk_falls_back(monkeypatch, caplog, old_sdk, version, reason) -> None:
     """An M without a usable version may carry the YPR arm: warned about with an old SDK too."""

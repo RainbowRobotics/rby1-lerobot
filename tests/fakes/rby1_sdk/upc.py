@@ -131,8 +131,24 @@ LeaderArmModelAuto = "auto"
 LeaderArmModelNames = [LeaderArmModelName, LeaderArmYprModelName]
 
 _MODELS_DIR = _pathlib.Path(__file__).resolve().parent.parent / "models"
-_VERSION_RE = _re.compile(r"^v?(\d+)\.(\d+)(\.\d+)?([-+].*)?$")
+# ASCII-only like the C++ resolver ("C" locale isspace/toupper, regex \d = 0-9, "." stops at \n
+# and \r, std::from_chars into int): see lerobot_teleoperator_rby1.leader_arm_model for details.
+_ASCII_WHITESPACE = " \t\n\v\f\r"
+_ASCII_TO_UPPER = str.maketrans("abcdefghijklmnopqrstuvwxyz", "ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+_ASCII_TO_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+_VERSION_RE = _re.compile(r"v?(\d+)\.(\d+)(\.\d+)?([-+][^\n\r]*)?", _re.ASCII)
+_INT32_MAX = 2**31 - 1
 _YPR_ROBOTS = {("M", 1, 3), ("M", 1, 4)}
+
+
+def _parse_int32(digits):
+    # std::from_chars into int: leading zeros are fine, past INT32_MAX fails. Stripping the zeros
+    # first also keeps int() under its 4300-digit limit (more than 10 digits is past INT32_MAX).
+    significant = digits.lstrip("0") or "0"
+    if len(significant) > len(str(_INT32_MAX)):
+        return None
+    value = int(significant)
+    return value if value <= _INT32_MAX else None
 
 
 class LeaderArmModelSelection:
@@ -153,21 +169,20 @@ def resolve_leader_arm_model(robot_model_name, robot_model_version=None):
         robot_model_name, robot_model_version = info.robot_model_name, info.robot_model_version
     _rec("upc.resolve_leader_arm_model", robot_model_name, robot_model_version)
     # Same check order as rby1-sdk src/upc/leader_arm_model.cpp: name, then version.
-    name = (robot_model_name or "").strip().upper()
+    name = (robot_model_name or "").strip(_ASCII_WHITESPACE).translate(_ASCII_TO_UPPER)
     if name not in ("A", "M", "UB"):
         return LeaderArmModelSelection(
             LeaderArmModelName, f"auto: unknown robot model name '{robot_model_name}'", True
         )
-    raw_version = (robot_model_version or "").strip()
-    version = raw_version.lower()
+    version = (robot_model_version or "").strip(_ASCII_WHITESPACE).translate(_ASCII_TO_LOWER)
     if not version:
         return LeaderArmModelSelection(LeaderArmModelName, "auto: robot reports no model version", True)
-    match = _VERSION_RE.match(version)
-    if match is None:
+    match = _VERSION_RE.fullmatch(version)
+    major, minor = (_parse_int32(match.group(1)), _parse_int32(match.group(2))) if match else (None, None)
+    if major is None or minor is None:
         return LeaderArmModelSelection(
             LeaderArmModelName, f"auto: malformed robot model version '{robot_model_version}'", True
         )
-    major, minor = int(match.group(1)), int(match.group(2))
     if (name, major, minor) == ("M", 1, 0):
         return LeaderArmModelSelection(LeaderArmModelName, "auto: M v1.0 may be an unversioned build", True)
     model = LeaderArmYprModelName if (name, major, minor) in _YPR_ROBOTS else LeaderArmModelName

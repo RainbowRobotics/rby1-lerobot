@@ -100,6 +100,8 @@ def select_leader_arm_model(
     ``ValueError`` for an unknown name, and when the installed rby1-sdk cannot load
     ``leader_arm_ypr`` but it is requested explicitly or "auto" finds a robot that ships with it.
     """
+    # rby1-sdk's select_leader_arm_model compares names case-sensitively ("AUTO" throws); the
+    # plugin has always accepted any case, so it normalises before asking the SDK.
     requested = (requested or AUTO).strip().lower()
     if requested not in LEADER_ARM_MODEL_CHOICES:
         raise ValueError(f"leader arm model must be one of {LEADER_ARM_MODEL_CHOICES}, got {requested!r}.")
@@ -159,24 +161,53 @@ def robot_ships_leader_arm_ypr(robot_model_name: str | None, robot_model_version
 
 # Mirror of rby1_sdk.upc.resolve_leader_arm_model (src/upc/leader_arm_model.cpp), only used when
 # the installed rby1-sdk predates it: same normalisation, check order, table and fallbacks.
-_VERSION_RE = re.compile(r"^v?(\d+)\.(\d+)(\.\d+)?([-+].*)?$")
+# The C++ side works on bytes in the "C" locale, so everything here is ASCII-only: std::isspace
+# trims " \t\n\v\f\r" (str.strip() would also trim U+00A0, U+3000, ...), std::toupper/tolower map
+# a-z only, std::regex \d is 0-9 (Python's \d also matches U+0661, U+FF11, ...), libstdc++'s
+# ECMAScript "." stops at \n and \r, and std::from_chars into int rejects numbers past INT32_MAX.
+_ASCII_WHITESPACE = " \t\n\v\f\r"
+_ASCII_TO_UPPER = str.maketrans("abcdefghijklmnopqrstuvwxyz", "ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+_ASCII_TO_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+_VERSION_RE = re.compile(r"v?(\d+)\.(\d+)(\.\d+)?([-+][^\n\r]*)?", re.ASCII)
+_INT32_MAX = 2**31 - 1
 _KNOWN_ROBOT_MODEL_NAMES = ("A", "M", "UB")
 _YPR_ROBOTS = {("M", 1, 3), ("M", 1, 4)}
 
 
+def _parse_robot_model_version(version: str) -> tuple[int, int] | None:
+    """(major, minor) of an ASCII-trimmed version string, or None when the SDK calls it malformed."""
+    match = _VERSION_RE.fullmatch(version.strip(_ASCII_WHITESPACE).translate(_ASCII_TO_LOWER))
+    if match is None:
+        return None
+    major, minor = _parse_int32(match.group(1)), _parse_int32(match.group(2))
+    if major is None or minor is None:
+        return None
+    return major, minor
+
+
+def _parse_int32(digits: str) -> int | None:
+    """An ASCII digit run as std::from_chars into int reads it: leading zeros are fine, past INT32_MAX is None."""
+    # int() refuses runs longer than sys.get_int_max_str_digits() (4300), which from_chars reads;
+    # any run with more than 10 significant digits is past INT32_MAX anyway.
+    significant = digits.lstrip("0") or "0"
+    if len(significant) > len(str(_INT32_MAX)):
+        return None
+    value = int(significant)
+    return value if value <= _INT32_MAX else None
+
+
 def _resolve_without_sdk(robot_model_name: str, robot_model_version: str) -> LeaderArmModelSelection:
-    name = robot_model_name.strip().upper()
+    name = robot_model_name.strip(_ASCII_WHITESPACE).translate(_ASCII_TO_UPPER)
     if name not in _KNOWN_ROBOT_MODEL_NAMES:
         return LeaderArmModelSelection(LEADER_ARM, f"auto: unknown robot model name '{robot_model_name}'", True)
-    version = robot_model_version.strip().lower()
-    if not version:
+    if not robot_model_version.strip(_ASCII_WHITESPACE):
         return LeaderArmModelSelection(LEADER_ARM, "auto: robot reports no model version", True)
-    match = _VERSION_RE.match(version)
-    if match is None:
+    version = _parse_robot_model_version(robot_model_version)
+    if version is None:
         return LeaderArmModelSelection(
             LEADER_ARM, f"auto: malformed robot model version '{robot_model_version}'", True
         )
-    major, minor = int(match.group(1)), int(match.group(2))
+    major, minor = version
     label = f"auto: {name} v{major}.{minor}"
     if (name, major, minor) in _YPR_ROBOTS:
         return LeaderArmModelSelection(LEADER_ARM_YPR, label)
