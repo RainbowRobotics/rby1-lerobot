@@ -4,12 +4,12 @@ RB-Y1 ships two leader arms with the same 14 joint names and order:
 
 * ``leader_arm``     -- the original wrist.
 * ``leader_arm_ypr`` -- the YPR wrist (robot version v1.3 / v1.4, any model). Its URDF has passive
-  parallelogram joints with ``<mimic>``, which only an rby1-sdk with mimic joint
-  support reduces to 14 DOF.
+  parallelogram joints with ``<mimic>``; rby1-sdk welds them (``in_model_type="fixed"``),
+  so it loads with the same 14 DOF.
 
 The rule "robot (model, version) -> leader arm model" lives in rby1-sdk
 (``rby1_sdk.upc.select_leader_arm_model``), shared by the SDK examples, the web
-QC and this plugin. It ships in the same release as the mimic support, so its
+QC and this plugin. It ships in the same release as the ``leader_arm_ypr`` model, so its
 presence is the feature test: an older SDK never gets the YPR model from here.
 """
 
@@ -42,18 +42,18 @@ URDF_FILE_NAME = "model.urdf"
 HOME_SDK_MODELS_DIR = "~/rby1-sdk/models"
 
 OLD_SDK_YPR_ERROR = (
-    "leader_arm_ypr needs an rby1-sdk with mimic joint support "
-    "(rby1_sdk.upc.select_leader_arm_model); the installed rby1-sdk would load its "
-    "URDF with the wrong number of joints. Upgrade rby1-sdk."
+    "leader_arm_ypr needs an rby1-sdk that ships the leader_arm_ypr model "
+    "(rby1_sdk.upc.select_leader_arm_model); the installed rby1-sdk is older. "
+    "Upgrade rby1-sdk."
 )
 
 
 def _old_sdk_robot_ships_ypr_error(reason: str) -> str:
-    """Refusal for "auto" on a robot that ships leader_arm_ypr while rby1-sdk cannot load it."""
+    """Refusal for "auto" on a robot that ships leader_arm_ypr while rby1-sdk predates that model."""
     return (
         f"The robot ({reason}) ships with the YPR wrist leader arm ({LEADER_ARM_YPR}), but the "
-        "installed rby1-sdk cannot load its model (no rby1_sdk.upc.select_leader_arm_model, i.e. no "
-        "mimic joint support). Upgrade rby1-sdk. If this robot really has the original leader arm, "
+        "installed rby1-sdk is older than that model (no rby1_sdk.upc.select_leader_arm_model). "
+        "Upgrade rby1-sdk. If this robot really has the original leader arm, "
         f"pass --teleop.leader_arm_model={LEADER_ARM}."
     )
 
@@ -83,7 +83,7 @@ def sdk_upc() -> ModuleType | None:
 
 
 def sdk_selects_leader_arm_model(upc: ModuleType | None = None) -> bool:
-    """True when the installed rby1-sdk can select (and therefore load) leader_arm_ypr."""
+    """True when the installed rby1-sdk selects the leader arm model (and therefore ships leader_arm_ypr)."""
     upc = sdk_upc() if upc is None else upc
     return callable(getattr(upc, "select_leader_arm_model", None))
 
@@ -97,7 +97,7 @@ def select_leader_arm_model(
 
     ``robot_model_name`` / ``robot_model_version`` are the robot's own strings
     (e.g. ``"M"``, ``"v1.3"``); both None means no robot information. Raises
-    ``ValueError`` for an unknown name, and when the installed rby1-sdk cannot load
+    ``ValueError`` for an unknown name, and when the installed rby1-sdk predates
     ``leader_arm_ypr`` but it is requested explicitly or "auto" finds a robot that ships with it.
     """
     # rby1-sdk's select_leader_arm_model compares names case-sensitively ("AUTO" throws); the
@@ -115,7 +115,7 @@ def select_leader_arm_model(
             selection = upc.resolve_leader_arm_model(robot_model_name or "", robot_model_version or "")
         return _known_model(LeaderArmModelSelection(str(selection.model), str(selection.reason), bool(selection.fallback)))
 
-    # rby1-sdk without the selector cannot load leader_arm_ypr.
+    # rby1-sdk without the selector predates leader_arm_ypr: the plugin does not run that arm on it.
     if requested == LEADER_ARM_YPR:
         raise ValueError(OLD_SDK_YPR_ERROR)
     if requested == LEADER_ARM:

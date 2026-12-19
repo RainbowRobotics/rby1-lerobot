@@ -1,7 +1,8 @@
 <?xml version="1.0"?>
 <robot name="Leader_Arm_YPR">
   <!-- RB-Y1 leader arm with the YPR wrist (shared by every leader arm generation with this wrist). The wrist pitch
-       J5_Wrist_Pitch_R / J12_Wrist_Pitch_L drives a parallelogram whose passive joints carry <mimic>; see README.md. -->
+       J5_Wrist_Pitch_R / J12_Wrist_Pitch_L drives a parallelogram whose passive joints carry <mimic> for other tools
+       and in_model_type="fixed" for rby1-sdk; see README.md. -->
   <!-- Links -->
 
   <link name="Base">
@@ -485,9 +486,11 @@
     <limit effort="1000.0" lower="-1.483529864" upper="1.483529864" velocity="3.14159265"/>
   </joint>
 
-  <!-- Passive parallelogram joints: no motor, angle follows the wrist pitch through <mimic> -->
+  <!-- Passive parallelogram joints: no motor, angle follows the wrist pitch through <mimic>.
+       in_model_type="fixed" is read by rby1-sdk only: it keeps the model at 14 DOF by welding each passive link at
+       its zero pose (README.md gives the gravity error this costs). -->
   <!-- 261210 fix: Side_Upper/Lower visual origin -> 0 (meshes sit at joint x +-15 mm, the two ends of Link_5_Input); inertial x shifted by the same 15 mm -->
-  <joint name="J5_Wrist_Pitch_R_Input" type="revolute">
+  <joint name="J5_Wrist_Pitch_R_Input" type="revolute" in_model_type="fixed">
     <parent link="Link_4R"/>
     <child link="Link_5_Input_R"/>
     <origin rpy="0 0 0" xyz="0 0 0.071"/>
@@ -496,7 +499,7 @@
     <mimic joint="J5_Wrist_Pitch_R" multiplier="1.0" offset="0.0"/>
   </joint>
 
-  <joint name="J5_Side_Upper_R" type="revolute">
+  <joint name="J5_Side_Upper_R" type="revolute" in_model_type="fixed">
     <parent link="Link_5R"/>
     <child link="Link_Side_Upper_R"/>
     <origin rpy="0 0 0" xyz="0.015 0 0"/>
@@ -505,7 +508,7 @@
     <mimic joint="J5_Wrist_Pitch_R" multiplier="-1.0" offset="0.0"/>
   </joint>
 
-  <joint name="J5_Side_Lower_R" type="revolute">
+  <joint name="J5_Side_Lower_R" type="revolute" in_model_type="fixed">
     <parent link="Link_5R"/>
     <child link="Link_Side_Lower_R"/>
     <origin rpy="0 0 0" xyz="-0.015 0 0"/>
@@ -514,7 +517,7 @@
     <mimic joint="J5_Wrist_Pitch_R" multiplier="-1.0" offset="0.0"/>
   </joint>
 
-  <joint name="J12_Wrist_Pitch_L_Input" type="revolute">
+  <joint name="J12_Wrist_Pitch_L_Input" type="revolute" in_model_type="fixed">
     <parent link="Link_4L"/>
     <child link="Link_5_Input_L"/>
     <origin rpy="0 0 0" xyz="0 0 0.071"/>
@@ -523,7 +526,7 @@
     <mimic joint="J12_Wrist_Pitch_L" multiplier="1.0" offset="0.0"/>
   </joint>
 
-  <joint name="J12_Side_Upper_L" type="revolute">
+  <joint name="J12_Side_Upper_L" type="revolute" in_model_type="fixed">
     <parent link="Link_5L"/>
     <child link="Link_Side_Upper_L"/>
     <origin rpy="0 0 0" xyz="0.015 0 0"/>
@@ -532,7 +535,7 @@
     <mimic joint="J12_Wrist_Pitch_L" multiplier="-1.0" offset="0.0"/>
   </joint>
 
-  <joint name="J12_Side_Lower_L" type="revolute">
+  <joint name="J12_Side_Lower_L" type="revolute" in_model_type="fixed">
     <parent link="Link_5L"/>
     <child link="Link_Side_Lower_L"/>
     <origin rpy="0 0 0" xyz="-0.015 0 0"/>

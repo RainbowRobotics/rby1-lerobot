@@ -306,7 +306,7 @@ def _no_urdf_env(monkeypatch, tmp_path) -> None:
 
 @pytest.fixture
 def old_sdk(monkeypatch) -> None:
-    """An rby1-sdk released before the leader arm model selection (and mimic joint support)."""
+    """An rby1-sdk released before the leader arm model selection (and the leader_arm_ypr model)."""
     for name in ("select_leader_arm_model", "resolve_leader_arm_model", "leader_arm_model_path"):
         monkeypatch.delattr(rby.upc, name)
 
@@ -434,7 +434,7 @@ def test_old_sdk_auto_refuses_a_ypr_robot_before_12v(monkeypatch, old_sdk, robot
         leader.connect()
     message = str(err.value)
     assert f"The robot ({robot} {version}) ships with the YPR wrist leader arm (leader_arm_ypr)" in message
-    assert "installed rby1-sdk cannot load its model" in message and "Upgrade rby1-sdk" in message
+    assert "installed rby1-sdk is older than that model" in message and "Upgrade rby1-sdk" in message
     assert "--teleop.leader_arm_model=leader_arm." in message
     assert not {"power_on", "upc.initialize_device", "upc.LeaderArm"} & set(_calls_since(n))
     assert not leader.is_connected
@@ -479,7 +479,7 @@ def test_old_sdk_with_ypr_fails_before_12v(monkeypatch, old_sdk, how) -> None:
     _robot(monkeypatch, "M", "v1.3")
     leader = Rby1LeaderArm(Rby1LeaderArmConfig(**BASE, version="1.3", leader_arm_models_dir=str(MODELS_DIR), **how))
     n = len(rby.CALL_LOG)
-    with pytest.raises(ValueError, match=r"leader_arm_ypr needs an rby1-sdk with mimic joint support \(rby1_sdk\.upc\.select_leader_arm_model\)"):
+    with pytest.raises(ValueError, match=r"leader_arm_ypr needs an rby1-sdk that ships the leader_arm_ypr model \(rby1_sdk\.upc\.select_leader_arm_model\)"):
         leader.connect()
     assert not {"power_on", "upc.initialize_device"} & set(_calls_since(n))
 
@@ -712,7 +712,7 @@ def test_explicit_model_that_contradicts_the_urdf_path_warns(caplog) -> None:
 
 
 def test_old_sdk_refuses_a_mimic_urdf_whatever_the_model(monkeypatch, old_sdk, tmp_path) -> None:
-    """The old SDK would load a <mimic> URDF with the wrong number of joints, even named leader_arm."""
+    """A URDF with <mimic> joints is the YPR wrist whatever its folder is named, so the old SDK refuses it too."""
     folder = tmp_path / "leader_arm"
     folder.mkdir()
     shutil.copy(YPR_URDF, folder / "model.urdf")
@@ -720,6 +720,6 @@ def test_old_sdk_refuses_a_mimic_urdf_whatever_the_model(monkeypatch, old_sdk, t
                 {"leader_arm_model_path": str(folder / "model.urdf")}):
         leader = Rby1LeaderArm(Rby1LeaderArmConfig(**BASE, version="1.3", **how))
         n = len(rby.CALL_LOG)
-        with pytest.raises(ValueError, match="mimic joint support"):
+        with pytest.raises(ValueError, match="leader_arm_ypr needs an rby1-sdk that ships the leader_arm_ypr model"):
             leader.connect()
         assert "power_on" not in _calls_since(n)

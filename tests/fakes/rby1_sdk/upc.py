@@ -119,8 +119,8 @@ MasterArm = LeaderArm
 
 
 # --------------------------------------------------------------------------- #
-# Leader arm model selection: the rby1-sdk API (released with mimic joint
-# support). Tests remove these attributes to act as an older SDK.
+# Leader arm model selection: the rby1-sdk API (released with the
+# leader_arm_ypr model). Tests remove these attributes to act as an older SDK.
 # --------------------------------------------------------------------------- #
 import pathlib as _pathlib
 import re as _re

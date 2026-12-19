@@ -101,7 +101,7 @@ and v1.4 robot, whatever the model). By default (`--teleop.leader_arm_model=auto
 `connect()` asks the robot at `--teleop.robot_address` for its model and version and picks
 the matching one; pass
 `--teleop.leader_arm_model=leader_arm` or `leader_arm_ypr` to choose it yourself (e.g. a
-swapped leader arm). `leader_arm_ypr` needs an `rby1-sdk` with mimic joint support (the
+swapped leader arm). `leader_arm_ypr` needs an `rby1-sdk` that ships this model (the
 release that adds `rby1_sdk.upc.select_leader_arm_model`). With an older SDK, `connect()`
 refuses an explicit `leader_arm_ypr`, and also `auto` on a robot that ships with it (a
 v1.3/v1.4 robot), before anything is powered: upgrade `rby1-sdk`, or pass
@@ -642,7 +642,7 @@ Changes in 0.4.0:
   existing configurations do not change; profiles without the flags read as both on.
 - **The leader arm model is chosen from the robot** (`leader_arm_model`, default `auto`):
   a v1.3 / v1.4 robot (any model) gets the YPR wrist leader arm (`leader_arm_ypr`, needs an `rby1-sdk`
-  with mimic joint support), every other robot `leader_arm` as before. The YPR wrist has no
+  that ships this model), every other robot `leader_arm` as before. The YPR wrist has no
   wrist offset: `right_wrist_offset_deg` / `left_wrist_offset_deg`, the init pose and
   `min_q_deg` / `max_q_deg` now default to the chosen model's values (`None` in the config);
   explicit values still win, and with `leader_arm` nothing changes. The model, URDF and init
