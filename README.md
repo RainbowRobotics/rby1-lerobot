@@ -677,6 +677,8 @@ LeRobot commands that do not apply to RB-Y1:
 |------|-------------|
 | [`lerobot-robot-rby1/`](lerobot-robot-rby1) | RB-Y1 follower robot plugin (`--robot.type=rby1`) |
 | [`lerobot-teleoperator-rby1/`](lerobot-teleoperator-rby1) | RB-Y1 teleoperator plugins (`--teleop.type=rby1_leader_arm`, `--teleop.type=rby1_vr`) |
+| [`lerobot-policy-rby1/`](lerobot-policy-rby1) | LeRobot policy plugin (`--policy.type=rby1_groot`): GR00T N1.7 with configurable image preprocessing |
+| [`scripts/`](scripts) | Policy plugin check and TensorRT export PoC |
 | [`tests/`](tests) | Hardware-free tests using a fake `rby1_sdk` |
 
 ## Resources

@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=64", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+# lerobot imports every installed distribution whose name starts with
+# "lerobot_policy_" (register_third_party_plugins), so the name must keep the
+# underscores and equal the import name.
+name = "lerobot_policy_rby1"
+version = "0.1.0"
+description = "LeRobot policy extensions for the RB-Y1 (GR00T N1.7 preprocessing overrides)"
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.12"
+dependencies = [
+  "lerobot[groot]>=0.7.1,<0.8",
+]
+
+[project.urls]
+Homepage = "https://github.com/RainbowRobotics/rby1-lerobot"
+Repository = "https://github.com/RainbowRobotics/rby1-lerobot"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["lerobot_policy_rby1*"]
+exclude = ["*.egg-info"]

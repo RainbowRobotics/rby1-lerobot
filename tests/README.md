@@ -19,3 +19,7 @@ change there breaks existing datasets and checkpoints; regenerate it with
 `RBY1_UPDATE_SNAPSHOTS=1 pytest tests/test_features.py` only on purpose.
 
 When the plugin starts calling a new `rby1_sdk` API, add it to the fake.
+
+`test_groot_preprocessing.py` also needs `pip install 'lerobot[groot]'` and
+`pip install -e lerobot-policy-rby1`; it is skipped without them. It builds small random-weight
+checkpoints with `synthetic_vla.py`, so it needs no download and no GPU.
