@@ -249,12 +249,14 @@ def build_body_command(
     max_qdot: np.ndarray,
     max_qddot: np.ndarray,
     minimum_time: float,
+    torso_hold: np.ndarray | None = None,
 ) -> tuple[Any, bool, dict[str, float]]:
     """Assemble a joint-mode body command for the enabled groups.
 
     The torso (when ``use_torso``), right arm and left arm each get their own
     joint position / joint impedance command.  Disabled groups are omitted
-    entirely so the SDK holds them at their current position.  Joint targets
+    entirely so the SDK holds them at their current position; ``torso_hold``
+    holds an uncommanded torso at those angles with joint impedance.  Joint targets
     are clipped to the robot's position limits before being sent: ``q_lower``
     / ``q_upper`` (like ``max_qdot`` / ``max_qddot``) are the limits of every
     robot joint, read from the robot's dynamics model at connect.
@@ -290,6 +292,23 @@ def build_body_command(
         getattr(body, f"set_{group}_command")(limb)
         has_command = True
         sent.update({f"{n}{POS_SUFFIX}": float(v) for n, v in zip(names, position)})
+
+    if torso_hold is not None:
+        idx = model.torso_idx
+        body.set_torso_command(
+            build_limb_command(
+                rby,
+                position=np.clip(torso_hold, q_lower[idx], q_upper[idx]),
+                velocity_limit=max_qdot[idx],
+                acceleration_limit=max_qddot[idx] * acc_scale,
+                minimum_time=minimum_time,
+                use_impedance=True,
+                stiffness=cfg.joint_impedance_torso_stiffness,
+                torque_limit=cfg.joint_impedance_torso_torque_limit,
+                damping_ratio=cfg.joint_impedance_damping_ratio,
+            )
+        )
+        has_command = True
 
     return body, has_command, sent
 

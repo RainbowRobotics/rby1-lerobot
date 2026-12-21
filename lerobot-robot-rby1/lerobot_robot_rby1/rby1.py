@@ -142,6 +142,7 @@ class Rby1(Robot):
         # Timestamp of the first send_action() call; the startup ramp begins
         # from that moment (None until the first command is sent).
         self._action_start_time: float | None = None
+        self._torso_hold: np.ndarray | None = None
         # EE mode: last commanded Cartesian targets (None = next command
         # resets the impedance reference) and nullspace arm targets.
         self._last_ee_targets: cb.CartesianTargets | None = None
@@ -529,6 +530,7 @@ class Rby1(Robot):
         self._max_qddot = None
         self._is_connected = False
         self._action_start_time = None
+        self._torso_hold = None
         self._last_ee_targets = None
         self._last_sent = None
         self._dyn_robot = None
@@ -898,6 +900,10 @@ class Rby1(Robot):
                 f"{self._config.joint_min_time:.2f}s over "
                 f"{self._config.joint_startup_ramp_duration:.1f}s."
             )
+            if self._config.joint_impedance_torso_hold:
+                position = np.asarray(self._robot.get_state().position, dtype=np.float64)
+                self._torso_hold = position[self._model.torso_idx].copy()
+                logger.info(f"Torso joint impedance hold at {np.degrees(self._torso_hold).round(1)} deg.")
         minimum_time = self._ramp_minimum_time(now)
 
         if self._config.use_joint_impedance:
@@ -922,6 +928,7 @@ class Rby1(Robot):
             self._max_qdot,
             self._max_qddot,
             minimum_time,
+            torso_hold=self._torso_hold,
         )
         cbc = rby.ComponentBasedCommandBuilder()
         if has_body:
