@@ -383,7 +383,8 @@ comments are in [`config_rby1.py`](lerobot-robot-rby1/lerobot_robot_rby1/config_
 Cameras, ready pose and gains that belong to one robot go into
 `~/.config/rby1_lerobot/robot.yaml` on its computer, not into the code. They become the
 defaults of every command there; an option on the command line always wins. The keys are the
-option names, and `RBY1_ROBOT_CONFIG=<file>` selects another file. A robot type built on `rby1`,
+option names, and `RBY1_ROBOT_CONFIG=<file>` selects another file. The leader arm starts from the
+same `ready_body_deg`. A robot type built on `rby1`,
 like `rby1_ft` of the SpaceMouse plugin, keeps its own value of an option that it redefines.
 
 ```yaml
@@ -505,11 +506,11 @@ see [Keeping robots consistent](#keeping-robots-consistent-robot-profile).
 | `leader_arm_models_dir` | `None` | Directory with `<model>/model.urdf`, searched before the installed `rby1-sdk`, an `rby1-sdk` source checkout and `~/rby1-sdk/models` |
 | `leader_arm_model_path` | `None` | The leader arm URDF file itself; wins over `RBY1_LEADER_ARM_MODEL` and the search above. With `leader_arm_model=auto` its model is its folder name, but a URDF with `<mimic>` joints is always `leader_arm_ypr` |
 | `right_wrist_offset_deg` / `left_wrist_offset_deg` | model default | Zero offset of the last joint (robot `arm_6` = leader + offset): +90° / −90° for `leader_arm`, 0° / 0° for `leader_arm_ypr` |
-| `right_init_q_deg` / `left_init_q_deg` | robot ready pose | Leader init pose (deg): the robot's ready pose for `version` minus the wrist offset. It must lie inside the leader arm URDF's joint limits, or `connect()` fails before the 12 V supply is switched on |
+| `right_init_q_deg` / `left_init_q_deg` | robot ready pose | Leader init pose (deg): the robot's ready pose (`ready_body_deg` of [`robot.yaml`](#settings-of-one-robot-robotyaml), else the one of `version`) minus the wrist offset. With a `--robot.ready_body_deg` on the command line, give these two as well: otherwise the robot goes there first and then to the leader arm's pose. It must lie inside the leader arm URDF's joint limits, or `connect()` fails before the 12 V supply is switched on |
 | `use_right_arm` | `True` | Read right arm joints |
 | `use_left_arm` | `True` | Read left arm joints |
 | `use_torso` | `False` | Output a fixed torso target (set it together with `--robot.use_torso=true`) |
-| `torso_target_deg` | ready pose (`[0, 0, 0, 20, 0, 0]`) | The torso target (deg, `torso_0..5`) |
+| `torso_target_deg` | robot ready pose (`[0, 0, 0, 20, 0, 0]`) | The torso target (deg, `torso_0..5`); `ready_body_deg` of `robot.yaml` applies here too |
 | `use_gripper` | `True` | Read gripper state from trigger buttons |
 | `use_right_gripper` / `use_left_gripper` | `True` | Per-side gripper action (a side whose arm or switch is off emits none); must match the robot's flags of the same name |
 | `gripper_max_open` | `1.0` | Gripper action of a fully opened trigger: with `0.5` the gripper opens halfway and the dataset holds 0–0.5. The robot option of the same name keeps the action at 0–1 and limits the gripper itself; set only one of the two |

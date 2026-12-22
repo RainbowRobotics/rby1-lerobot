@@ -42,6 +42,24 @@ def test_file_gives_defaults_and_given_options_win(robot_yaml) -> None:
     assert dataclasses.replace(config, ready_head_deg=None).ready_head_deg is None
 
 
+def test_leader_arm_starts_from_the_ready_pose_of_the_file(robot_yaml) -> None:
+    """Otherwise the robot goes to its ready pose and is then pulled to the leader arm's."""
+    from lerobot_teleoperator_rby1 import Rby1LeaderArmConfig
+
+    built_in = Rby1LeaderArmConfig().settings_for("leader_arm")
+    robot_yaml({"robot": {"ready_head_deg": [0, 30]}})
+    assert Rby1LeaderArmConfig().settings_for("leader_arm") == built_in
+    torso, right, left = [0, 40, -65, 55, 0, 0], [-35, -55, -5, -90, 85, -85, -10], [-35, 55, 5, -90, -85, -85, 10]
+    robot_yaml({"robot": {"ready_body_deg": torso + right + left}})
+    config = Rby1LeaderArmConfig(use_torso=True)
+    assert config.torso_target_deg == torso
+    settings = config.settings_for("leader_arm")
+    offsets = (settings.right_wrist_offset_deg, settings.left_wrist_offset_deg)
+    assert [*settings.right_init_q_deg[:6], settings.right_init_q_deg[6] + offsets[0]] == right
+    assert [*settings.left_init_q_deg[:6], settings.left_init_q_deg[6] + offsets[1]] == left
+    assert Rby1LeaderArmConfig(right_init_q_deg=[0.0] * 7).settings_for("leader_arm").right_init_q_deg == (0.0,) * 7
+
+
 def test_no_file_changes_nothing(robot_yaml) -> None:
     config = Rby1Config()
     assert config.use_joint_impedance is False and config.ready_body_deg is None and config.cameras == {}
