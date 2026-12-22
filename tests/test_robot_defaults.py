@@ -90,6 +90,21 @@ def test_subclass_configs_follow_the_file(robot_yaml) -> None:
     assert Derived(use_joint_impedance=False).use_joint_impedance is False
 
 
+def test_subclass_keeps_the_gains_it_sets_itself(robot_yaml) -> None:
+    """``rby1_ft`` of the SpaceMouse package has gains that must match its teleoperator's."""
+
+    @dataclasses.dataclass
+    class Derived(Rby1Config):
+        joint_impedance_arm_stiffness: list[float] = dataclasses.field(default_factory=lambda: [900.0] * 7)
+
+    robot_yaml({"robot": {"joint_impedance_arm_stiffness": [500.0] * 7, "ready_head_deg": [0, 30],
+                          "joint_impedance_right_arm_stiffness": [400.0] * 7}})
+    config = Derived()
+    assert config.joint_impedance_arm_stiffness == [900.0] * 7 and config.joint_impedance_right_arm_stiffness is None
+    assert config.ready_head_deg == [0.0, 30.0]
+    assert Rby1Config().joint_impedance_arm_stiffness == [500.0] * 7
+
+
 def _normal(session: list) -> list:
     """The core uses damping ratio 1.0 when a command has none."""
     for event, content in session:

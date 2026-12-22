@@ -11,7 +11,8 @@ names)::
     legacy_client:              # on top of it, for the old policy-client commands only
       joint_impedance_right_arm_stiffness: [150, 150, 150, 150, 150, 150, 40]
 
-An option given on the command line always wins. Without the file nothing changes.
+An option given on the command line always wins, and a robot type derived from ``rby1`` keeps
+its own value of an option that it redefines. Without the file nothing changes.
 """
 
 from __future__ import annotations

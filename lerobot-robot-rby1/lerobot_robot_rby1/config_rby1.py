@@ -462,7 +462,10 @@ class Rby1Config(RobotConfig):
                 setattr(self, current, value)
                 setattr(self, f.name, None)
                 self._given.add(current)
-        for name, value in robot_defaults.defaults_for(type(self), self._given).items():
+        # A robot type built on this one keeps its own value of an option that it redefines.
+        bases = type(self).__mro__[: type(self).__mro__.index(Rby1Config)]
+        redefined = {n for base in bases for n in vars(base).get("__annotations__", {}) if n in Rby1Config.__annotations__}
+        for name, value in robot_defaults.defaults_for(type(self), self._given | redefined).items():
             setattr(self, name, value)
         if self.action_mode not in ("joint", "ee", "wholebody"):
             raise ValueError(
