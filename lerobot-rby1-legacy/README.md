@@ -9,7 +9,8 @@ python -m lerobot.async_inference.robot_client --backend=pi05_zmq --robot.type=r
 ```
 
 Every module below `lerobot.async_inference` is the module of the same name in
-`lerobot_async_inference`. A lerobot that still has its own `async_inference` keeps it.
+`lerobot_async_inference`, with the gains the old commands were used with
+([list](../lerobot-async-rby1#old-commands)). A lerobot that still has its own `async_inference` keeps it.
 
 `python -m lerobot.async_inference.policy_server` no longer serves a policy; it prints what
 to use instead.

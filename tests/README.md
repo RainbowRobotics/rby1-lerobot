@@ -19,4 +19,8 @@ tests/cli_smoke.sh [workdir] # real lerobot CLIs: teleoperate, record, replay, c
 change there breaks existing datasets and checkpoints; regenerate it with
 `RBY1_UPDATE_SNAPSHOTS=1 pytest tests/test_features.py` only on purpose.
 
+`tests/data/field_motion.json` holds the commands that the plugin used on the robots until
+12/2026 sent for one session. The old client commands must still send the same
+(`test_robot_defaults.py`); `field_motion.py` tells how the file was written.
+
 When the plugin starts calling a new `rby1_sdk` API, add it to the fake.

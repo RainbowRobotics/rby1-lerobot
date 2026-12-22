@@ -22,6 +22,8 @@ from lerobot.robots import RobotConfig, make_robot_from_config
 from lerobot.utils.import_utils import register_third_party_plugins
 from lerobot.utils.utils import init_logging
 
+from .field_defaults import use_field_defaults
+
 
 @dataclass
 class ReplayConfig:
@@ -82,5 +84,6 @@ def main() -> None:
     replay()
 
 
-if __name__ == "__main__":
+if __name__ == "__main__":  # python -m ...: the old command
+    use_field_defaults()
     main()

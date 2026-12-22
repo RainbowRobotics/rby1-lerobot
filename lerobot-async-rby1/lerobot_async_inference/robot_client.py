@@ -32,6 +32,7 @@ from lerobot.robots import make_robot_from_config
 from lerobot.utils.import_utils import register_third_party_plugins
 
 from .configs import RobotClientConfig, crossfade
+from .field_defaults import use_field_defaults
 from .helpers import (
     RawObservation,
     TimedAction,
@@ -360,5 +361,6 @@ def main() -> None:
     async_client()
 
 
-if __name__ == "__main__":
+if __name__ == "__main__":  # python -m ...: the old command
+    use_field_defaults()
     main()

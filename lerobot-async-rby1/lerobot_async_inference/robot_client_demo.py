@@ -38,6 +38,7 @@ import numpy as np
 from lerobot.utils.import_utils import register_third_party_plugins
 
 from .configs import RobotClientConfig
+from .field_defaults import use_field_defaults
 from .helpers import (
     RawObservation,
     TimedAction,
@@ -883,5 +884,8 @@ def main() -> None:
     async_client()
 
 
-if __name__ == "__main__":
+if __name__ == "__main__":  # python -m ...: the old command
+    use_field_defaults()
+    if not any(arg.split("=")[0] == "--ready_pose_min_time" for arg in sys.argv[1:]):
+        sys.argv.append("--ready_pose_min_time=1.5")
     main()

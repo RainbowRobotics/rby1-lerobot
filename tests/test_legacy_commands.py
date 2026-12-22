@@ -109,8 +109,9 @@ def test_policy_server_names_the_replacement() -> None:
         f"{CLIENT} --backend=pi05_zmq --policy_device=cuda --actions_per_chunk=40 --chunk_size_threshold=0.7 --fps=30",
         f"{DEMO} --backend=pi05_zmq --robot.torso_impedance=true --actions_per_chunk=40 --chunk_size_threshold=0.7 "
         "--aggregate_fn_name=average --fps=60 --debug_record=true --debug_record_dir=records",
+        "python -c 'from lerobot_async_inference.robot_client import main; main()'",  # rby1-robot-client
     ],
-    ids=["client", "demo"],
+    ids=["client", "demo", "new-command"],
 )
 def test_command_runs_the_robot(options, start_policy_server, tmp_path) -> None:
     """The whole command: old module name, fake robot and cameras, policy server, Ctrl-C."""
@@ -137,3 +138,6 @@ def test_command_runs_the_robot(options, start_policy_server, tmp_path) -> None:
     assert "Client stopped" in output
     assert re.search(r"stream_commands=[1-9]", output), output
     assert bool(list(tmp_path.glob("records/*/stats.json"))) == ("--debug_record=true" in options)
+    # Only the old commands get the gains they were used with.
+    assert ("'joint_impedance_arm_stiffness': [150.0" in output) == ("python -m" in options)
+    assert ("'ready_pose_min_time': 1.5" in output) == ("robot_client_demo" in options)

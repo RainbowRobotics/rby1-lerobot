@@ -48,8 +48,26 @@ Keys of `rby1-robot-client-demo`:
 | `--extra_latency_ms` (demo) | `0` | Hold every server reply this long before it is used, for latency tests |
 | `--debug_visualize_queue_size` | `false` | Plot the action queue size when the client stops |
 
-Commands written for `python -m lerobot.async_inference...` (lerobot 0.5.x / 0.6.x) run this
-client when [`lerobot-rby1-legacy`](../lerobot-rby1-legacy) is installed.
+## Old commands
+
+`python -m lerobot.async_inference.robot_client[_demo] ...`, written for lerobot 0.5.x / 0.6.x,
+runs this client when [`lerobot-rby1-legacy`](../lerobot-rby1-legacy) is installed.
+
+Every `python -m ...` command, also `python -m lerobot_async_inference...`, moves the robot as it
+did with plugin 0.1.x. The `rby1-robot-*` commands use the plugin's current defaults instead.
+
+| `--robot.` option | `python -m ...` | `rby1-robot-*` |
+|---|---|---|
+| `use_joint_impedance` | `true` | `false` |
+| `joint_impedance_arm_stiffness` | 150 (`arm_6`: 70) | 1075 … 148 |
+| `joint_impedance_arm_torque_limit` | 40 | 30 … 4 |
+| `joint_impedance_torso_torque_limit`, `joint_impedance_torso_damping_ratio` (torso hold) | 500, 0.7 | 270 … 120, 1.0 |
+| `unlimited_mode` | `true` | EE mode only |
+| `joint_startup_ramp_after_ready_pose` | `false` | `true` |
+
+`--ready_pose_min_time` of the demo client is 1.5 s there. Change any of these on the command line
+or, for one robot, in the `legacy_client` section of its
+[`robot.yaml`](../README.md#settings-of-one-robot-robotyaml).
 
 ## Debug recording
 
