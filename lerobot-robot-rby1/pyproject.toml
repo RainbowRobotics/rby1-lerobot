@@ -24,6 +24,7 @@ dependencies = [
   "scipy",
   "lerobot>=0.7.1,<0.8",
   "rby1-sdk",
+  "pyyaml",
 ]
 
 [project.urls]

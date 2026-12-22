@@ -640,6 +640,13 @@ _NEW_FIELD_DEFAULTS: dict[str, Any] = {
     "use_right_gripper": True,  # added in 0.4.0; before, use_gripper drove both sides
     "use_left_gripper": True,
     "joint_impedance_torso_hold": False,
+    "ready_body_deg": None,
+    "ready_head_deg": None,
+    "unlimited_mode": None,
+    "joint_startup_ramp_after_ready_pose": True,
+    "joint_impedance_right_arm_stiffness": None,
+    "joint_impedance_left_arm_stiffness": None,
+    "joint_impedance_torso_damping_ratio": None,
 }
 
 

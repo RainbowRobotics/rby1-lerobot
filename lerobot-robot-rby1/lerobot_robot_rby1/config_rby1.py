@@ -23,6 +23,7 @@ from lerobot.cameras import CameraConfig, Cv2Rotation  # noqa: F401  (used by th
 from lerobot.cameras.realsense.configuration_realsense import RealSenseCameraConfig  # noqa: F401
 from lerobot.robots.config import RobotConfig
 
+from . import robot_defaults
 from .constants import (  # noqa: F401  (ready poses are re-exported for callers)
     ARM_DOF,
     ARM_TARGET_GAINS,
@@ -31,6 +32,7 @@ from .constants import (  # noqa: F401  (ready poses are re-exported for callers
     DEFAULT_NULL_RIGHT_DEG,
     DEFAULT_RIGHT_ARM_JOINT_LIMITS,
     DEFAULT_TORSO_JOINT_LIMITS,
+    HEAD_DOF,
     READY_HEAD,
     READY_LEFT,
     READY_LEFT_V13,
@@ -41,6 +43,7 @@ from .constants import (  # noqa: F401  (ready poses are re-exported for callers
     READY_TORSO,
     TORSO_DOF,
     TORSO_TARGET_GAINS,
+    TOTAL_BODY_DOF,
     JointLimits,
     ready_pose_for_version,
 )
@@ -107,6 +110,15 @@ class Rby1Config(RobotConfig):
     # when the robot is already in a safe position).
     move_to_ready_on_connect: bool = True
 
+    # Ready pose in degrees: 20 body joints [torso 6 | right arm 7 | left arm 7]
+    # and 2 head joints. None = the ready pose of the robot's version.
+    ready_body_deg: List[float] | None = None
+    ready_head_deg: List[float] | None = None
+
+    # Enable the control manager in its unlimited mode, which does not refuse a
+    # start with a joint outside its limits. None = in EE mode only.
+    unlimited_mode: bool | None = None
+
     # ════════════════════════════════════════════════════════════════════
     # Features — what the observation and the action contain
     # ════════════════════════════════════════════════════════════════════
@@ -167,6 +179,9 @@ class Rby1Config(RobotConfig):
     joint_startup_ramp_duration: float = 5.0
     joint_startup_min_time: float = 5.0
     joint_min_time: float = 0.07
+    # Start the ramp (and joint_impedance_torso_hold) anew after every
+    # ready-pose motion. False: only the first action after connect does.
+    joint_startup_ramp_after_ready_pose: bool = True
 
     # Velocity / acceleration limits are read from the URDF dynamics model at
     # connect() time. This factor multiplies ALL joints' URDF acceleration
@@ -215,6 +230,9 @@ class Rby1Config(RobotConfig):
     joint_impedance_arm_torque_limit: List[float] = field(
         default_factory=lambda: [30.0, 30.0, 25.0, 18.0, 8.0, 8.0, 4.0]
     )
+    # Stiffness of one arm; None = joint_impedance_arm_stiffness.
+    joint_impedance_right_arm_stiffness: List[float] | None = None
+    joint_impedance_left_arm_stiffness: List[float] | None = None
 
     # Damping ratio zeta (> 0) applied to all joints. The RB-Y1 controller
     # computes D = zeta * (sqrt(M) sqrt(K) + sqrt(K) sqrt(M)) from the mass
@@ -223,6 +241,8 @@ class Rby1Config(RobotConfig):
     # but overshoot (about 5 % at 0.7), values above 1.0 are overdamped.
     # The same convention applies to every *_damping_ratio below.
     joint_impedance_damping_ratio: float = 1.0
+    # Damping ratio of the torso; None = joint_impedance_damping_ratio.
+    joint_impedance_torso_damping_ratio: float | None = None
 
     # Multiply the wrist joint (last joint of each arm) velocity limit by
     # this factor. Only applied with use_joint_impedance=True, where the wrist
@@ -346,6 +366,13 @@ class Rby1Config(RobotConfig):
 
     # ------------------------------------------------------------------ #
 
+    def __new__(cls, *args: Any, **kwargs: Any) -> "Rby1Config":
+        # Remember which options were given: the others follow robot_defaults.
+        config = super().__new__(cls)
+        positional = [f.name for f in dataclasses.fields(cls) if not f.kw_only]
+        config._given = {*positional[: len(args)], *kwargs}
+        return config
+
     def __post_init__(self) -> None:
         super().__post_init__()
         for f in dataclasses.fields(self):
@@ -354,6 +381,9 @@ class Rby1Config(RobotConfig):
                 logger.warning(f"--robot.{f.name} is now --robot.{current}; using {current}={value}.")
                 setattr(self, current, value)
                 setattr(self, f.name, None)
+                self._given.add(current)
+        for name, value in robot_defaults.defaults_for(type(self), self._given).items():
+            setattr(self, name, value)
         if self.action_mode not in ("joint", "ee"):
             raise ValueError(
                 f'Rby1Config.action_mode must be "joint" or "ee", got "{self.action_mode}".'
@@ -387,6 +417,9 @@ class Rby1Config(RobotConfig):
         ):
             if not getattr(self, name) > 0:
                 raise ValueError(f"Rby1Config.{name} must be > 0, got {getattr(self, name)}.")
+        torso_damping = self.joint_impedance_torso_damping_ratio
+        if torso_damping is not None and not torso_damping > 0:
+            raise ValueError(f"Rby1Config.joint_impedance_torso_damping_ratio must be > 0, got {torso_damping}.")
         for name, expected in (
             ("joint_impedance_torso_stiffness", TORSO_DOF),
             ("joint_impedance_torso_torque_limit", TORSO_DOF),
@@ -399,8 +432,12 @@ class Rby1Config(RobotConfig):
             ("ee_null_right_arm_deg", ARM_DOF),
             ("ee_null_left_arm_deg", ARM_DOF),
             ("ee_nullspace_weight", ARM_DOF),
+            # Optional ones: None is not checked.
+            ("ready_body_deg", TOTAL_BODY_DOF),
+            ("ready_head_deg", HEAD_DOF),
+            ("joint_impedance_right_arm_stiffness", ARM_DOF),
+            ("joint_impedance_left_arm_stiffness", ARM_DOF),
         ):
-            if len(getattr(self, name)) != expected:
-                raise ValueError(
-                    f"Rby1Config.{name} must have length {expected}, got {len(getattr(self, name))}."
-                )
+            value = getattr(self, name)
+            if value is not None and len(value) != expected:
+                raise ValueError(f"Rby1Config.{name} must have length {expected}, got {len(value)}.")

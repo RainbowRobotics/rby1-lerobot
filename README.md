@@ -252,6 +252,28 @@ Pass any field as `--robot.<field>=<value>`. The fields are grouped by the RB-Y1
 controller they feed; a group that is not active is ignored. All fields and their
 comments are in [`config_rby1.py`](lerobot-robot-rby1/lerobot_robot_rby1/config_rby1.py).
 
+#### Settings of one robot (`robot.yaml`)
+
+Cameras, ready pose and gains that belong to one robot go into
+`~/.config/rby1_lerobot/robot.yaml` on its computer, not into the code. They become the
+defaults of every command there; an option on the command line always wins. The keys are the
+option names, and `RBY1_ROBOT_CONFIG=<file>` selects another file.
+
+```yaml
+robot:
+  cameras:
+    front: {type: intelrealsense, serial_number_or_name: "<serial>", fps: 30, width: 640, height: 480}
+    right: {type: intelrealsense, serial_number_or_name: "<serial>", fps: 30, width: 480, height: 640, rotation: 90}
+  ready_head_deg: [0, 49]
+  use_joint_impedance: true
+legacy_client:   # optional: on top of "robot", only for the old policy-client commands
+  joint_impedance_right_arm_stiffness: [150, 150, 150, 150, 150, 150, 40]
+```
+
+The log of `connect()` names the options that came from the file, and the robot profile
+records their values. The old policy-client commands are described in
+[`lerobot-async-rby1/`](lerobot-async-rby1#old-commands).
+
 **Connection**
 
 | Parameter | Default | Description |
@@ -261,6 +283,8 @@ comments are in [`config_rby1.py`](lerobot-robot-rby1/lerobot_robot_rby1/config_
 | `version` | `"auto"` | Robot version: `"1.0"`–`"1.3"`, or `"auto"` to detect |
 | `connect_timeout_sec` | `3.0` | Timeout of the model / version detection |
 | `move_to_ready_on_connect` | `True` | Move to the ready pose on `connect()` |
+| `ready_body_deg` / `ready_head_deg` | `None` | Ready pose in degrees: torso 6, right arm 7, left arm 7 / head 2. `None`: the pose of the robot's version |
+| `unlimited_mode` | `None` | Enable the control manager even with a joint outside its limits. `None`: in EE mode only |
 
 **Features** — what the observation and the action contain
 
@@ -284,15 +308,18 @@ comments are in [`config_rby1.py`](lerobot-robot-rby1/lerobot_robot_rby1/config_
 | `joint_min_time` | `0.07` | `minimum_time` (s) of each command. Also used for the base velocity command |
 | `joint_startup_min_time` | `5.0` | `minimum_time` (s) of the first command; ramps down to `joint_min_time` |
 | `joint_startup_ramp_duration` | `5.0` | Length (s) of that ramp; `0` disables it |
+| `joint_startup_ramp_after_ready_pose` | `True` | Ramp again after every ready-pose motion, not only after `connect()` |
 | `joint_acceleration_limit_scale` | `30.0` | Multiplies the URDF acceleration limits |
 | `joint_position_cutoff_frequency` | `5.0` | Low-pass cutoff (Hz) of JointPosition commands, set on the robot for the session |
 | `use_joint_impedance` | `False` | Send JointImpedance instead of JointPosition commands |
 | `joint_impedance_arm_stiffness` | `[1075, 990, 580, 265, 190, 205, 148]` | Arm stiffness (Nm/rad, `arm_0..6`), used for both arms. Larger towards the base, following the inertia each joint moves |
+| `joint_impedance_right_arm_stiffness` / `joint_impedance_left_arm_stiffness` | `None` | Stiffness of one arm, if it differs from `joint_impedance_arm_stiffness` |
 | `joint_impedance_arm_torque_limit` | `[30, 30, 25, 18, 8, 8, 4]` | Arm torque limit (Nm) of the impedance torque (gravity compensation comes on top): the most a joint pushes back when held away from its target. The arm is stiff, its compliance comes from this limit |
 | `joint_impedance_torso_stiffness` | `[400]*6` | Torso stiffness (Nm/rad), with `use_torso` |
 | `joint_impedance_torso_torque_limit` | `[270, 270, 270, 120, 120, 120]` | Torso torque limit (Nm): the URDF effort limits |
 | `joint_impedance_torso_hold` | `False` | Joint mode without `use_torso`: hold the torso with JointImpedance (torso gains above) where it is at the first action after connect / ready pose |
 | `joint_impedance_damping_ratio` | `1.0` | Damping ratio ζ (1.0 = critical, < 1 overshoots) |
+| `joint_impedance_torso_damping_ratio` | `None` | Damping ratio of the torso, if it differs |
 | `joint_impedance_wrist_velocity_limit_scale` | `10.0` | Multiplies the velocity limit of the last joint of each arm |
 
 **EE mode** (`action_mode="ee"`) — CartesianImpedance commands, one solver each for the torso, right arm and left arm

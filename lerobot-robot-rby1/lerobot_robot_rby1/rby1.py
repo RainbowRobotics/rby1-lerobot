@@ -47,6 +47,7 @@ from lerobot.utils.errors import DeviceAlreadyConnectedError, DeviceNotConnected
 from . import command_builders as cb
 from . import model_probe
 from . import profile as rprofile
+from . import robot_defaults
 from .action_period import ActionPeriodEstimator
 from .config_rby1 import (
     READY_HEAD,
@@ -320,6 +321,8 @@ class Rby1(Robot):
             raise ImportError("rby1_sdk is required. Install it from the RB-Y1 SDK.") from e
 
         logger.info(f"Connecting to RB-Y1 at {self._config.address} ...")
+        for line in robot_defaults.describe():
+            logger.info(f"Option defaults from {line}")
 
         if self._config.use_torque:
             logger.warning(
@@ -343,6 +346,10 @@ class Rby1(Robot):
             self._ready_left,
             self._ready_head,
         ) = ready_pose_for_version(self._resolved_version)
+        if self._config.ready_body_deg is not None:
+            self._ready_body = np.deg2rad(np.asarray(self._config.ready_body_deg, dtype=np.float64))
+        if self._config.ready_head_deg is not None:
+            self._ready_head = np.deg2rad(np.asarray(self._config.ready_head_deg, dtype=np.float64))
         if self._resolved_model not in ("a", "m"):
             raise RuntimeError(
                 f"RB-Y1 model '{self._resolved_model}' is not supported (only Model A and M)."
@@ -395,16 +402,17 @@ class Rby1(Robot):
             self._pid_gains = rprofile.read_pid_gains(self._robot)
             # EE mode runs the Cartesian impedance solver at teleop speeds and
             # needs the unlimited mode (as the VR teleoperator previously used).
-            self._robot.enable_control_manager(
-                unlimited_mode_enabled=(self._config.action_mode == "ee")
-            )
+            unlimited = self._config.unlimited_mode
+            if unlimited is None:
+                unlimited = self._config.action_mode == "ee"
+            self._robot.enable_control_manager(unlimited_mode_enabled=unlimited)
             cm_state = self._robot.get_control_manager_state()
             if cm_state.state != rby.ControlManagerState.State.Enabled:
                 hint = (
                     " It was left enabled by an earlier session and was re-enabled here; enabling"
                     " without the unlimited mode is refused while a joint is outside its limits"
                     " (an EE-mode session runs unlimited): move it back inside them."
-                    if inherited_enabled and self._config.action_mode != "ee"
+                    if inherited_enabled and not unlimited
                     else ""
                 )
                 raise RuntimeError(
@@ -639,7 +647,8 @@ class Rby1(Robot):
             self._last_sent = None
             # Re-arm the startup ramp: the next teleop/policy target can be far
             # from the ready pose.
-            self._action_start_time = None
+            if self._config.joint_startup_ramp_after_ready_pose:
+                self._action_start_time = None
         except Exception as exc:
             # Callers (connect, scripts) must not carry on as if the robot were
             # at the ready pose.

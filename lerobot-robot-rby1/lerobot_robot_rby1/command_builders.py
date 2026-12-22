@@ -227,6 +227,24 @@ def clip_joint_targets(
     return np.clip(np.array([action[f"{name}{POS_SUFFIX}"] for name in names]), q_min, q_max)
 
 
+def _group_gains(cfg: Any, group: str) -> dict[str, Any]:
+    """Joint impedance gains of the torso / right arm / left arm."""
+    damping = cfg.joint_impedance_damping_ratio
+    if group == "torso":
+        torso_damping = cfg.joint_impedance_torso_damping_ratio
+        return {
+            "stiffness": cfg.joint_impedance_torso_stiffness,
+            "torque_limit": cfg.joint_impedance_torso_torque_limit,
+            "damping_ratio": damping if torso_damping is None else torso_damping,
+        }
+    stiffness = getattr(cfg, f"joint_impedance_{group}_stiffness")
+    return {
+        "stiffness": cfg.joint_impedance_arm_stiffness if stiffness is None else stiffness,
+        "torque_limit": cfg.joint_impedance_arm_torque_limit,
+        "damping_ratio": damping,
+    }
+
+
 def _joint_groups(cfg: Any) -> list[tuple[str, list[str]]]:
     """``(group, joint names)`` of the groups joint mode commands, in action order."""
     groups = []
@@ -276,7 +294,6 @@ def build_body_command(
 
     for group, names in _joint_groups(cfg):
         idx = getattr(model, f"{group}_idx")
-        kind = "torso" if group == "torso" else "arm"
         position = clip_joint_targets(action, names, q_lower[idx], q_upper[idx])
         limb = build_limb_command(
             rby,
@@ -285,9 +302,7 @@ def build_body_command(
             acceleration_limit=max_qddot[idx] * acc_scale,
             minimum_time=minimum_time,
             use_impedance=cfg.use_joint_impedance,
-            stiffness=getattr(cfg, f"joint_impedance_{kind}_stiffness"),
-            torque_limit=getattr(cfg, f"joint_impedance_{kind}_torque_limit"),
-            damping_ratio=cfg.joint_impedance_damping_ratio,
+            **_group_gains(cfg, group),
         )
         getattr(body, f"set_{group}_command")(limb)
         has_command = True
@@ -303,9 +318,7 @@ def build_body_command(
                 acceleration_limit=max_qddot[idx] * acc_scale,
                 minimum_time=minimum_time,
                 use_impedance=True,
-                stiffness=cfg.joint_impedance_torso_stiffness,
-                torque_limit=cfg.joint_impedance_torso_torque_limit,
-                damping_ratio=cfg.joint_impedance_damping_ratio,
+                **_group_gains(cfg, "torso"),
             )
         )
         has_command = True

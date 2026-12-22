@@ -26,6 +26,7 @@ JointLimits = dict[str, tuple[float, float]]
 
 TORSO_DOF = 6
 ARM_DOF = 7
+HEAD_DOF = 2
 TOTAL_BODY_DOF = TORSO_DOF + 2 * ARM_DOF  # 20
 
 # ---------------------------------------------------------------------------

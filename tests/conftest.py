@@ -17,6 +17,9 @@ os.environ.setdefault("RBY1_FAKE_SUMMARY", "0")
 # Keep default-path robot profiles out of ~/.cache during tests.
 os.environ.setdefault("RBY1_PROFILE_DIR", str(Path(__import__("tempfile").mkdtemp(prefix="rby1-profiles-"))))
 
+# Nor read the robot.yaml of the machine the tests run on.
+os.environ["RBY1_ROBOT_CONFIG"] = os.devnull + "/none"
+
 import pytest  # noqa: E402
 import rby1_sdk  # noqa: E402
 
