@@ -1,8 +1,9 @@
 """Offline queue and mobile-hold checks (requires installed LeRobot)."""
 from pathlib import Path
 from types import SimpleNamespace
+import threading
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import torch
 from lerobot_client_zmq.config import RobotClientConfig
@@ -44,6 +45,95 @@ class RolloutTests(unittest.TestCase):
         self.rollout._hold_mobile_base()
         self.rollout._hold_mobile_base()
         self.rollout.robot.hold.assert_called_once()
+
+    def test_pause_clears_policy_and_resume_requires_new_generation(self):
+        rollout = self.rollout
+        rollout.robot = SimpleNamespace(hold=Mock(), move_to_ready_pose=Mock(return_value=None))
+        rollout._has_sent_action = True
+        rollout.action_queue.extend(self.chunk(0))
+        rollout._active_action = rollout.action_queue[0]
+        rollout.interpolator = Mock()
+        rollout.remote_observation_queue.put_nowait((0, None, {}))
+        rollout._pause_and_ready()
+        self.assertTrue(rollout._paused)
+        self.assertTrue(rollout._ready_succeeded)
+        self.assertFalse(rollout._accept_generation(0))
+        self.assertFalse(rollout.action_queue)
+        self.assertIsNone(rollout._active_action)
+        self.assertTrue(rollout.remote_observation_queue.empty())
+        self.assertFalse(rollout.must_go.is_set())
+        rollout.robot.hold.assert_called_once()
+        rollout.robot.move_to_ready_pose.assert_called_once()
+        rollout.interpolator.reset.assert_called_once()
+        rollout._pause_and_ready()
+        rollout.robot.move_to_ready_pose.assert_called_once()
+        paused_generation = rollout._generation
+        rollout._resume_from_pause()
+        self.assertFalse(rollout._paused)
+        self.assertFalse(rollout._accept_generation(paused_generation))
+        self.assertTrue(rollout._accept_generation(rollout._generation))
+        self.assertTrue(rollout.must_go.is_set())
+        self.assertFalse(rollout.action_queue)
+
+    def test_ready_failure_blocks_resume_until_retry(self):
+        rollout = self.rollout
+        ready = Mock(side_effect=[RuntimeError("ready failed"), None])
+        rollout.robot = SimpleNamespace(move_to_ready_pose=ready)
+        rollout._pause_and_ready()
+        rollout._resume_from_pause()
+        self.assertTrue(rollout._paused)
+        self.assertFalse(rollout._ready_succeeded)
+        rollout._pause_and_ready()
+        rollout._resume_from_pause()
+        self.assertFalse(rollout._paused)
+        self.assertEqual(ready.call_count, 2)
+
+    def test_late_response_after_resume_is_discarded(self):
+        rollout = self.rollout
+        rollout.robot = SimpleNamespace(move_to_ready_pose=Mock(return_value=None))
+        rollout.writer = Mock()
+        entered = threading.Event()
+        release = threading.Event()
+        next_request = threading.Event()
+        finish = threading.Event()
+
+        def delayed_reply(payload, *, cancelled):
+            if payload.get("fresh"):
+                next_request.set()
+                if not finish.wait(2):
+                    raise RuntimeError("test timed out")
+                return {}
+            entered.set()
+            if not release.wait(2):
+                raise RuntimeError("test timed out")
+            return {}
+
+        transport = Mock()
+        transport.get_action.side_effect = delayed_reply
+        rollout.remote_observation_queue.put_nowait((0, None, {}))
+        with patch("lerobot_client_zmq.rollout.ZMQClient", return_value=transport):
+            worker = threading.Thread(target=rollout._inference_worker, daemon=True)
+            worker.start()
+            try:
+                self.assertTrue(entered.wait(2))
+                rollout._pause_and_ready()
+                rollout._resume_from_pause()
+                rollout.remote_observation_queue.put_nowait((rollout._generation, None, {"fresh": True}))
+                release.set()
+                # The next request proves the old reply was rejected while
+                # still running, before shutdown could mask a regression.
+                self.assertTrue(next_request.wait(2))
+                self.assertFalse(rollout._accept_generation(0))
+                rollout.writer.raw_action.assert_not_called()
+            finally:
+                release.set()
+                rollout.shutdown_event.set()
+                finish.set()
+                worker.join(2)
+        self.assertFalse(worker.is_alive())
+        self.assertIsNone(rollout.worker_error)
+        self.assertFalse(rollout.action_queue)
+        rollout.writer.raw_action.assert_not_called()
 
     def test_reject_wrong_fps_and_initial_return(self):
         with self.assertRaises(ValueError):

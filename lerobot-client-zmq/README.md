@@ -10,24 +10,23 @@ Tested development environment:
 
 - Python 3.12
 - LeRobot 0.7.1
-- lerobot-robot-rby1 0.3.1
+- lerobot-robot-rby1 0.4.0 (this repository)
 - PyTorch
 - NumPy
 - PyZMQ
 - MsgPack
 
-The RB-Y1 robot plugin must be installed separately.
 
 ## Installation
 
-Use an existing LeRobot environment.
+In the root of this repository, in an existing LeRobot environment:
 
 ```bash
-git clone https://github.com/ssongzoe/lerobot_client_zmq.git
-cd lerobot_client_zmq
-
-uv pip install -e . --no-deps
+pip install -e lerobot-robot-rby1 -e lerobot-client-zmq
 ```
+
+This client was developed in https://github.com/ssongzoe/lerobot_client_zmq; its history is
+part of this repository.
 
 ## Supported Policies
 
@@ -64,8 +63,50 @@ python -m lerobot_client_zmq.rollout \
   --task="Sort the flowers by color."
 ```
 
+### Pi0.5, whole body
+
+```bash
+cd lerobot-client-zmq
+python -m lerobot_client_zmq.rollout \
+  --robot.type=rby1 \
+  --robot.address=192.168.30.1:50051 \
+  --robot.action_mode=wholebody \
+  --robot.use_torso=true \
+  --robot.use_head=true \
+  --robot.use_mobile_base=true \
+  --robot.theta_vel_unit=rad/s \
+  --meta_path=examples/bobbin_info.json \
+  --server_address=192.168.0.3:5566 \
+  --aggregate_fn_name=weighted_average
+```
+
+`--meta_path` is described in [Dataset Metadata](#optional-dataset-metadata). The metadata has
+no units: `--robot.theta_vel_unit` must be the unit of the dataset's `theta.vel`, which is
+`rad/s` for datasets recorded with plugin 0.3.x or the former whole-body branch.
+
 The rollout requires the robot's configured cameras and grippers to be available.
 
+## Interactive Pause / Resume
+
+Run the same rollout command in an interactive Linux terminal (including SSH with a TTY).
+
+- `s`: discard pending policy actions, cancel the local outstanding inference request,
+  clear the interpolator, stop a moving mobile base, and call the robot driver's
+  `move_to_ready_pose()` with its default timing.
+- `f`: resume from a fresh observation after the ready-pose call succeeds.
+  Keys typed during the ready-pose call are processed after it returns.
+- `Ctrl+C`: exit as before.
+
+No additional gripper-open command is issued. The driver's ready-pose behavior
+still applies. Ensure the robot's path to ready pose is clear and any held
+object is safe before pressing `s`. This is an operator control, not an
+emergency stop. If the ready-pose call fails, the client remains paused;
+press `s` to retry. Noninteractive runs retain the existing behavior.
+
+Supported for both policy adapters when the robot driver provides
+`move_to_ready_pose()`, including Pi0.5 metadata mode. No changes to the
+policy server are needed. An abandoned request may still be computing on the
+server, so the first resumed response can be delayed.
 
 
 ## Optional: Dataset Metadata
@@ -110,9 +151,9 @@ Default settings:
 | Parameter | Default |
 |---|---|
 | `fps` | `30` |
-| `chunk_size_threshold` | `0.5` |
+| `chunk_size_threshold` | `0.8` |
 | `aggregate_fn_name` | `weighted_average` |
-| `guard_steps` | `5` |
+| `guard_steps` | `4` |
 | `interpolation_multiplier` | `1` |
 | `return_to_initial_position` | `false` |
 
@@ -124,7 +165,7 @@ The client uses timestep-based action chunk aggregation.
 
 | Method | Description |
 |---|---|
-| `weighted_average` | 0.3 × old + 0.7 × new |
+| `weighted_average` | 0.2 × old + 0.8 × new |
 | `latest_only` | New action only |
 | `average` | 0.5 × old + 0.5 × new |
 | `conservative` | 0.7 × old + 0.3 × new |
@@ -132,5 +173,5 @@ The client uses timestep-based action chunk aggregation.
 Default aggregation:
 
 ```python
-action = 0.3 * old_action + 0.7 * new_action
+action = 0.2 * old_action + 0.8 * new_action
 ```

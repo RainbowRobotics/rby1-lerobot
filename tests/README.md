@@ -6,12 +6,12 @@ the 0.10.0 API the plugins use; `fakes/lerobot-camera-fakecam` adds a synthetic
 `"type": "fake"` camera.
 
 ```bash
-pip install 'lerobot[core_scripts,training,remote]==0.7.0' pytest
+pip install 'lerobot[core_scripts,training,remote]==0.7.1' pytest
 pip install -e lerobot-robot-rby1 -e lerobot-teleoperator-rby1 \
-  -e lerobot-async-rby1 -e lerobot-rby1-legacy \
+  -e lerobot-async-rby1 -e lerobot-client-zmq -e lerobot-rby1-legacy \
   -e tests/fakes/lerobot-camera-fakecam
 
-pytest tests                 # unit tests (plugin discovery, config parsing, feature layout, send_action)
+pytest tests lerobot-client-zmq/tests # unit tests (plugin discovery, config parsing, feature layout, send_action)
 tests/cli_smoke.sh [workdir] # real lerobot CLIs: teleoperate, record, replay, calibrate, train, rollout
 ```
 

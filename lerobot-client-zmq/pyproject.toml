@@ -7,10 +7,10 @@ name = "lerobot-client-zmq"
 version = "0.1.0"
 description = "Asynchronous ZMQ inference client for LeRobot 0.7.x"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 
 dependencies = [
-    "lerobot>=0.7.0,<0.8.0",
+    "lerobot>=0.7.1,<0.8",
     "numpy",
     "torch",
     "msgpack",

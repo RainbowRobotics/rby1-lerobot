@@ -589,10 +589,21 @@ Notes:
   `--inference.blend_steps/--inference.blend_weight` and `--inference.refill_seconds`
   instead. `--inference.encoding=jpeg` reduces camera bandwidth over Wi-Fi.
 - Only LeRobot-native policies can be served. For NVIDIA GR00T and openpi (Pi0.5)
-  policy servers, use the ZMQ client in [`lerobot-async-rby1/`](lerobot-async-rby1).
+  policy servers, use one of the ZMQ clients below.
 - Commands written for the 0.5.x / 0.6.x client
   (`python -m lerobot.async_inference.robot_client_demo ...`) keep working with
   [`lerobot-rby1-legacy/`](lerobot-rby1-legacy) installed.
+
+### Clients for other policy servers
+
+These clients speak the openpi / GR00T ZMQ protocol. They overlap: the first two are in use
+on robots, `rby1-zmq-rollout` has only run with a fake robot so far.
+
+| Client | Policies | Action modes | Keys |
+|--------|----------|--------------|------|
+| `rby1-robot-client-demo`, `rby1-robot-client` ([`lerobot-async-rby1/`](lerobot-async-rby1)) | Pi0.5, GR00T N1.6 | joint, both arms and grippers (16 values) | `s` ready pose, `f` resume, and more |
+| `python -m lerobot_client_zmq.rollout` ([`lerobot-client-zmq/`](lerobot-client-zmq)) | Pi0.5, GR00T N1.6 | the same 16 values, or any layout from a dataset's `meta/info.json` (Pi0.5), also whole-body | `s` ready pose, `f` resume |
+| `rby1-zmq-rollout` ([below](#whole-body--ee-policies-over-zmq)) | ACT (`rby1-act-policy-server`), any server with its observation keys | every mode, in the robot's feature order | — |
 
 ### Whole-body / EE policies over ZMQ
 
@@ -866,6 +877,7 @@ LeRobot commands that do not apply to RB-Y1:
 | [`lerobot-robot-rby1/`](lerobot-robot-rby1) | RB-Y1 follower robot plugin (`--robot.type=rby1`) |
 | [`lerobot-teleoperator-rby1/`](lerobot-teleoperator-rby1) | RB-Y1 teleoperator plugins (`--teleop.type=rby1_leader_arm`, `--teleop.type=rby1_vr`, `--teleop.type=rby1_vr_wholebody`) |
 | [`lerobot-async-rby1/`](lerobot-async-rby1) | Robot client for Pi0.5 (openpi) and GR00T policy servers over ZMQ |
+| [`lerobot-client-zmq/`](lerobot-client-zmq) | Robot client for the same servers with the state / action layout of a dataset, also whole-body |
 | [`lerobot-rby1-legacy/`](lerobot-rby1-legacy) | Optional: runs `python -m lerobot.async_inference...` commands with that client |
 | [`tests/`](tests) | Hardware-free tests using a fake `rby1_sdk` |
 

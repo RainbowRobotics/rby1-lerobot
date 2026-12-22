@@ -1,7 +1,7 @@
 """Commands from the shell history of the robots' UPCs (2026-09 .. 12) that must keep working.
 
-Task, server and dataset names are replaced. Commands of the space mouse and the
-whole-body mode are not here yet: they need plugins / modes this repository does not have.
+Task, server and dataset names are replaced. Commands of the space mouse are not here: its
+teleoperator is a plugin of another repository.
 """
 
 from __future__ import annotations
@@ -25,6 +25,24 @@ ARM = (
     "--robot.use_right_arm=false --robot.use_torso=false --robot.use_mobile_base=false --robot.use_gripper=true "
     "--robot.use_velocity=false --robot.use_torque=false --teleop.type=rby1_leader_arm --teleop.use_left_arm=true "
     "--teleop.use_right_arm=false --teleop.use_gripper=true"
+)
+WHOLEBODY = (
+    "--robot.type=rby1 --robot.action_mode=wholebody --robot.use_torso=true --robot.use_head=true "
+    "--robot.use_mobile_base=true"
+)
+WHOLEBODY_VR = (
+    f"{WHOLEBODY} --robot.address=192.168.30.1:50051 --robot.gripper_max_open=0.5 --teleop.type=rby1_vr_wholebody "
+    "--teleop.robot_address=192.168.30.1:50051 --teleop.headset_ip=192.168.0.2 --teleop.torso_height=true"
+)
+WHOLEBODY_LIMITS = (
+    "--robot.mobile_base_max_linear_velocity=0.8 --robot.mobile_base_max_angular_velocity=1.5 "
+    "--robot.mobile_base_linear_acceleration_limit=2.0 --robot.mobile_base_angular_acceleration_limit=4.0 "
+    "--robot.ready_body_deg='[0,45,-80,45,0,0, 0,-15,0,-120,0,30,0, 0,15,0,-120,0,30,0]' "
+    "--robot.ready_head_deg='[0,30]'"
+)
+WHOLEBODY_ROLLOUT = (
+    f"python -m lerobot_client_zmq.rollout {WHOLEBODY} --meta_path=examples/bobbin_info.json --server_address=S:5566 "
+    "--aggregate_fn_name=weighted_average"
 )
 COMMANDS = [
     f"{CLIENT} --backend=pi05_zmq --server_address=S --task=T --policy_device=cuda --actions_per_chunk=40 "
@@ -59,6 +77,12 @@ COMMANDS = [
     "--teleop.type=rby1_leader_arm --dataset.repo_id=user/test --dataset.single_task=T --dataset.num_episodes=50 "
     "--dataset.episode_time_s=600000 --dataset.reset_time_s=600000",
     f"lerobot-teleoperate {ARM}",
+    f"lerobot-record {WHOLEBODY_VR} {WHOLEBODY_LIMITS} --robot.ready_on_record_reset=true --dataset.repo_id=user/test "
+    "--dataset.push_to_hub=true --dataset.single_task=T --dataset.num_episodes=50 --dataset.episode_time_s=99999 "
+    "--dataset.reset_time_s=99999 --dataset.fps=30 --dataset.num_image_writer_threads_per_camera=2 "
+    "--dataset.rgb_encoder.vcodec=h264 --dataset.rgb_encoder.preset=ultrafast --dataset.streaming_encoding=true",
+    f"lerobot-teleoperate {WHOLEBODY_VR} {WHOLEBODY_LIMITS} --fps=50 --robot.cameras='{{}}'",
+    WHOLEBODY_ROLLOUT,
 ]
 
 
@@ -68,6 +92,10 @@ def _config_class(command: str):
     from lerobot_async_inference.configs import RobotClientConfig
     from lerobot_async_inference.robot_client_demo import DemoRobotClientConfig
 
+    if "lerobot_client_zmq" in command:
+        from lerobot_client_zmq.config import RobotClientConfig as ClientZmqConfig
+
+        return ClientZmqConfig
     if "robot_client_demo" in command:
         return DemoRobotClientConfig
     if "robot_client" in command:
