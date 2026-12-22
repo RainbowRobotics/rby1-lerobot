@@ -73,6 +73,12 @@ TORSO_EE_NAMES: list[str] = [f"torso_ee.{s}" for s in EE_SUFFIXES]
 RIGHT_EE_NAMES: list[str] = [f"right_ee.{s}" for s in EE_SUFFIXES]
 LEFT_EE_NAMES: list[str] = [f"left_ee.{s}" for s in EE_SUFFIXES]
 
+# Wrist force/torque sensor observation keys (``use_ft_sensor``): force in N
+# and torque in Nm, in the sensor frame, as reported by rby1-sdk.
+FT_SUFFIXES: list[str] = ["fx", "fy", "fz", "tx", "ty", "tz"]
+RIGHT_FT_NAMES: list[str] = [f"right_ft.{s}" for s in FT_SUFFIXES]
+LEFT_FT_NAMES: list[str] = [f"left_ft.{s}" for s in FT_SUFFIXES]
+
 # Body joints in command order: torso (6) | right arm (7) | left arm (7).
 ALL_JOINT_NAMES: list[str] = TORSO_NAMES + RIGHT_ARM_NAMES + LEFT_ARM_NAMES
 

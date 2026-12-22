@@ -61,9 +61,11 @@ from .constants import (
     BASE_VEL_NAMES,
     LEFT_ARM_NAMES,
     LEFT_EE_NAMES,
+    LEFT_FT_NAMES,
     POS_SUFFIX,
     RIGHT_ARM_NAMES,
     RIGHT_EE_NAMES,
+    RIGHT_FT_NAMES,
     TORSO_EE_NAMES,
     TORSO_NAMES,
     with_pos_suffix,
@@ -92,6 +94,8 @@ class Rby1(Robot):
       ``right_gripper_0.pos`` / ``left_gripper_0.pos``.
     * Optional ``<joint>.vel`` and ``<joint>.torque`` channels for the 20 body
       joints when ``use_velocity`` / ``use_torque`` are set.
+    * Optional wrist F/T readings ``<side>_ft.{fx,fy,fz,tx,ty,tz}`` (N / Nm)
+      for each enabled arm when ``use_ft_sensor`` is set.
     * One ``(H, W, 3)`` image per configured camera.
 
     Action features
@@ -280,6 +284,22 @@ class Rby1(Robot):
         return {name: float for name in names}
 
     @property
+    def _ft_sensor_ft(self) -> dict[str, type]:
+        """F/T keys, right arm first: force x, y, z, then torque x, y, z.
+
+        A subclass may rename them (the SpaceMouse plugin's ``rby1_ft`` does);
+        the readings are filled in this order.
+        """
+        if not self._config.use_ft_sensor:
+            return {}
+        names: list[str] = []
+        if self._config.use_right_arm:
+            names += RIGHT_FT_NAMES
+        if self._config.use_left_arm:
+            names += LEFT_FT_NAMES
+        return {name: float for name in names}
+
+    @property
     def _cameras_ft(self) -> dict[str, tuple]:
         return {
             cam: (
@@ -300,6 +320,7 @@ class Rby1(Robot):
             for name in self._obs_joint_names:
                 features[f"{name}.torque"] = float
         features.update(self._ee_obs_ft)
+        features.update(self._ft_sensor_ft)
         features.update(self._cameras_ft)
         return features
 
@@ -324,13 +345,14 @@ class Rby1(Robot):
         for line in robot_defaults.describe():
             logger.info(f"Option defaults from {line}")
 
-        if self._config.use_torque:
-            logger.warning(
-                "use_torque=True: lerobot-rollout keeps only .pos / .vel state "
-                "features, so the .torque channels recorded here are dropped at "
-                "rollout time and a policy trained on this dataset will see a "
-                "different state dimension."
-            )
+        for option, keys in (("use_torque", ".torque"), ("use_ft_sensor", "_ft.*")):
+            if getattr(self._config, option):
+                logger.warning(
+                    f"{option}=True: lerobot-rollout keeps only .pos / .vel state "
+                    f"features, so the {keys} channels recorded here are dropped at "
+                    "rollout time and a policy trained on this dataset will see a "
+                    "different state dimension."
+                )
 
         # 0. Resolve the model and firmware version. When either is "auto" this
         #    probes the robot via rby1-sdk; the version selects the ready pose.
@@ -768,6 +790,10 @@ class Rby1(Robot):
         # End-effector poses (EE mode): forward kinematics of the enabled groups.
         self._read_ee_observation(obs, state)
 
+        # Wrist force/torque sensors (raw sensor-frame readings).
+        if self._config.use_ft_sensor:
+            self._read_ft_sensor(obs, state)
+
         # Grippers. Dataset convention is 1.0 = open, 0.0 = closed; Rby1Gripper
         # reports 0 = open, 1 = closed, so both sides are flipped here.
         if self._gripper is not None:
@@ -828,6 +854,19 @@ class Rby1(Robot):
                 self._fk_state, _IDX_BASE, _IDX_LEFT_ARM_6
             )
             obs.update(cb.action_from_pose(left_T, "left_ee"))
+
+    def _read_ft_sensor(self, obs: dict[str, Any], state: Any) -> None:
+        """Add the wrist F/T readings of each enabled arm to ``obs``.
+
+        Values are raw: no bias or gravity compensation.
+        """
+        sensors = []
+        if self._config.use_right_arm:
+            sensors.append(state.ft_sensor_right)
+        if self._config.use_left_arm:
+            sensors.append(state.ft_sensor_left)
+        values = [float(v) for ft in sensors for v in (*ft.force, *ft.torque)]
+        obs.update(zip(self._ft_sensor_ft, values, strict=True))
 
     # ------------------------------------------------------------------ #
     #  Action                                                              #

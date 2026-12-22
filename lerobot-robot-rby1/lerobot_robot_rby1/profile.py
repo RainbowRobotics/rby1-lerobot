@@ -106,6 +106,7 @@ FEATURE_FIELDS = frozenset(
         "use_mobile_base",
         "use_velocity",
         "use_torque",
+        "use_ft_sensor",
         "action_mode",
     }
 )
@@ -640,6 +641,7 @@ _NEW_FIELD_DEFAULTS: dict[str, Any] = {
     "use_right_gripper": True,  # added in 0.4.0; before, use_gripper drove both sides
     "use_left_gripper": True,
     "joint_impedance_torso_hold": False,
+    "use_ft_sensor": False,
     "ready_body_deg": None,
     "ready_head_deg": None,
     "unlimited_mode": None,

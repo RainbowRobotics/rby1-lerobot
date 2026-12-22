@@ -159,6 +159,10 @@ class Rby1Config(RobotConfig):
     use_velocity: bool = False
     use_torque: bool = False
 
+    # Include the wrist force/torque sensor readings (right_ft.* / left_ft.*,
+    # force in N and torque in Nm, raw sensor-frame values) for each enabled arm
+    use_ft_sensor: bool = False
+
     # Map of camera name -> CameraConfig. Defaults to no cameras (the
     # RealSense layout in _default_cameras() is a commented-out template);
     # pass an explicit dict to enable cameras.

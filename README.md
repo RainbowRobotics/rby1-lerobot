@@ -299,6 +299,7 @@ records their values. The old policy-client commands are described in
 | `use_mobile_base` | `False` | Enable base control (Model M/A) |
 | `use_velocity` | `False` | Add `.vel` channels to observations |
 | `use_torque` | `False` | Add `.torque` channels to observations |
+| `use_ft_sensor` | `False` | Add the raw wrist force / torque readings of each enabled arm to observations |
 | `cameras` | `{}` | Dict of camera name → `CameraConfig` |
 
 **Joint mode** (`action_mode="joint"`) — JointPosition / JointImpedance commands
@@ -404,6 +405,7 @@ Keys follow the LeRobot naming convention:
 | Mobile base velocity | `x.vel`, `y.vel` (m/s), `theta.vel` (deg/s, counter-clockwise +) | action only |
 | Joint velocity (`use_velocity`) | `<joint>.vel` | `right_arm_0.vel` |
 | Joint torque (`use_torque`) | `<joint>.torque` | `right_arm_0.torque` |
+| Wrist force / torque (`use_ft_sensor`) | `<side>_ft.{fx,fy,fz,tx,ty,tz}` (N, Nm, sensor frame) | `right_ft.fx` |
 | End-effector pose (`action_mode="ee"`) | `<group>_ee.{x,y,z,wx,wy,wz}` | `right_ee.x` |
 
 `lerobot-record` stores the action the robot applied, not the one the teleoperator
@@ -435,9 +437,9 @@ Limitations:
 - `action_mode="ee"` is **not supported**. Rollout keeps only `.pos` / `.vel` state and
   action features, and end-effector keys (`right_ee.x`, …) match neither — this is an
   upstream limitation that applies to LeRobot's own EE robots too.
-- `use_torque=True` datasets do not round-trip: rollout drops the `.torque` channels, so
-  the state dimension will not match a policy trained on such a dataset. `connect()` logs
-  a warning when this is set.
+- `use_torque=True` and `use_ft_sensor=True` datasets do not round-trip: rollout drops the
+  `.torque` and `_ft.*` channels, so the state dimension will not match a policy trained
+  on such a dataset. `connect()` logs a warning when one of them is set.
 
 ## Remote inference
 
