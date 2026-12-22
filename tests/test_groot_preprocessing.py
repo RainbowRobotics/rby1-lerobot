@@ -159,6 +159,26 @@ def test_mixed_camera_resolutions_need_the_letter_box(checkpoint, datasets):
     assert batch["pixel_values"].min() == -1.0  # black padding
 
 
+def test_letter_box_treats_each_camera_on_its_own():
+    """Isaac-GR00T pads per camera, so a small camera must not shrink next to a larger one."""
+    from lerobot.lerobot_types import TransitionKey
+    from lerobot.policies.groot.processor_groot import _transform_n1_7_image_for_vlm_albumentations
+    from lerobot_policy_rby1.processor_rby1_groot import Rby1LetterBoxStep
+
+    def transform(image):
+        return _transform_n1_7_image_for_vlm_albumentations(
+            image, image_crop_size=None, image_target_size=[256, 256], shortest_image_edge=256,
+            crop_fraction=0.95, letter_box_transform=True)
+
+    images = {"small": torch.randint(0, 256, (240, 320, 3), dtype=torch.uint8),
+              "wrist": torch.randint(0, 256, (640, 480, 3), dtype=torch.uint8)}
+    observation = {f"observation.images.{k}": v.permute(2, 0, 1)[None] / 255 for k, v in images.items()}
+    out = Rby1LetterBoxStep(edge=256)({TransitionKey.OBSERVATION: observation})[TransitionKey.OBSERVATION]
+    for name, image in images.items():
+        boxed = out[f"observation.images.{name}"][0].permute(1, 2, 0).numpy()
+        assert (transform(boxed) == transform(image.numpy())).all(), name
+
+
 def test_overrides_survive_saving_and_win_over_the_saved_pipeline(checkpoint, datasets, tmp_path):
     cfg = _config(checkpoint, datasets["mixed"], "--policy.letter_box_transform=true", "--policy.crop_fraction=0.8")
     _, preprocessor = _build(cfg, checkpoint)

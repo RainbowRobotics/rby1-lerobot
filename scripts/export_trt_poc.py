@@ -9,8 +9,9 @@ Its heavy parts (stages) are replaced one by one by TensorRT engines:
     groot: vision, llm, vl_attention, dit      pi05: vision, llm, denoise
 
 Both runs get the same inputs and noise, so the report compares the eager and the
-TensorRT action chunk directly. Input shapes (cameras, prompt length, batch 1) are fixed
-in the engines. The inputs are synthetic unless ``--batch`` gives a preprocessed batch
+TensorRT action chunk directly. Input shapes (cameras, prompt length, batch 1) are fixed in the
+engines. Built engines are kept in ``--engine-cache`` and loaded the next time; other weights,
+shapes, options, versions or another GPU build new ones. The inputs are synthetic unless ``--batch`` gives a preprocessed batch
 (``torch.save(preprocessor(sample), path)``).
 """
 
@@ -18,16 +19,20 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import fcntl
 import gc
+import hashlib
 import importlib.metadata
 import importlib.util
+import inspect
 import json
 import logging
+import operator
 import statistics
 import tempfile
 import time
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -313,6 +318,122 @@ def drop_empty_cat_inputs(program: torch.export.ExportedProgram) -> None:
     program.graph_module.recompile()
 
 
+def engine_key(stage: Stage, inputs: tuple[torch.Tensor, ...], args: argparse.Namespace) -> str:
+    """Hash of everything an engine depends on: weights, shapes, options, code, versions and the GPU."""
+    digest = hashlib.sha256()
+    for part in (Autocast, GrootVision, GrootLLM, GrootDiT, Pi05Vision, Pi05LLM, Pi05Denoise, stack_cache,
+                 unstack_cache, drop_empty_cat_inputs, build_dynamo):
+        digest.update(inspect.getsource(part).encode())
+    versions = {name: check_env()[name] for name in ("torch", "torch_tensorrt", "tensorrt")}
+    versions |= {name: importlib.metadata.version(name) for name in ("lerobot", "transformers")}
+    vision = getattr(stage.module, "module", None)
+    digest.update(json.dumps({
+        "stage": stage.name, "versions": versions, "gpu": torch.cuda.get_device_name(),
+        "compute": torch.cuda.get_device_capability(), "autocast": getattr(stage.module, "enabled", None),
+        "options": [args.min_block_size, args.optimization_level, args.fp32_acc],
+        "inputs": [(list(t.shape), str(t.dtype)) for t in inputs],
+        "image_splits": vision.cu_seqlens.tolist() if isinstance(vision, GrootVision) else None,
+    }, sort_keys=True).encode())
+    for name, tensor in (*stage.module.named_parameters(), *stage.module.named_buffers()):
+        digest.update(f"{name} {tensor.dtype} {list(tensor.shape)}".encode())
+        digest.update(tensor.detach().contiguous().cpu().reshape(-1).view(torch.uint8).numpy())
+    return digest.hexdigest()[:32]
+
+
+@contextlib.contextmanager
+def locked(path: Path) -> Iterator[None]:
+    """Hold an exclusive lock, so that two processes do not build the same engine at the same time."""
+    with path.open("w") as file:
+        try:
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print(f"waiting for another process that builds {path.stem}", flush=True)
+            fcntl.flock(file, fcntl.LOCK_EX)
+        yield
+
+
+def save_engine(compiled: nn.Module, inputs: tuple[torch.Tensor, ...], path: Path) -> bool:
+    """Write a stage that became one engine: a JSON header line, then the engine as TensorRT serialized it.
+
+    ``torch_tensorrt.save`` stores the engine as base64 text inside a pickle, which takes several
+    times as long and needs several copies of the weights in host memory.
+    """
+    nodes = {op: [n for n in compiled.graph.nodes if n.op == op] for op in ("placeholder", "call_module", "output")}
+    others = [n for n in compiled.graph.nodes if n.op == "call_function" and n.target is not operator.getitem]
+    if len(nodes["call_module"]) != 1 or others or len(nodes["placeholder"]) != len(inputs):
+        return False
+    call = nodes["call_module"][0]
+    engine = compiled.get_submodule(call.target)
+    results: list[torch.fx.Node] = []
+    torch.fx.node.map_arg(nodes["output"][0].args, results.append)
+    picks = [0 if n is call else n.args[1] for n in results]
+    count = len(engine.output_binding_names)
+    if (any(n is not call and n.args[0] is not call for n in results) or (call in results and count != 1)
+            or engine.requires_output_allocator or engine.aliased_io):
+        return False
+    header = {"name": engine.name, "size": len(engine.serialized_engine), "inputs": engine.input_binding_names,
+              "outputs": engine.output_binding_names, "order": [nodes["placeholder"].index(n) for n in call.args],
+              "picks": picks}
+    partial = path.with_suffix(".partial")
+    try:
+        with partial.open("wb") as file:
+            file.write(json.dumps(header).encode() + b"\n")
+            file.write(engine.serialized_engine)
+        partial.replace(path)  # atomic: a reader never sees a half-written file
+    finally:
+        partial.unlink(missing_ok=True)
+    return True
+
+
+def load_engine(path: Path) -> Callable:
+    from torch_tensorrt.dynamo.runtime import TorchTensorRTModule
+
+    with path.open("rb") as file:
+        header = json.loads(file.readline())
+        data = file.read()
+    if len(data) != header["size"]:
+        raise ValueError(f"{len(data)} bytes instead of {header['size']}")
+    engine = TorchTensorRTModule(data, header["inputs"], header["outputs"], name=header["name"])
+    engine.serialized_engine = None  # the runtime has its own copy
+
+    def run(*tensors: torch.Tensor):
+        outputs = engine(*(tensors[i] for i in header["order"]))
+        outputs = outputs if isinstance(outputs, tuple) else (outputs,)
+        picked = tuple(outputs[i] for i in header["picks"])
+        return picked if len(picked) > 1 else picked[0]
+
+    return run
+
+
+def cached_dynamo(stage: Stage, inputs: tuple[torch.Tensor, ...], args: argparse.Namespace) -> tuple[Callable, str]:
+    """``build_dynamo``, but an engine that was built before is loaded from ``args.engine_cache``."""
+    if args.engine_cache is None:
+        return build_dynamo(stage, inputs, args)
+    args.engine_cache.mkdir(parents=True, exist_ok=True, mode=0o700)
+    path = args.engine_cache / f"{stage.name}-{engine_key(stage, inputs, args)}.engine"
+    with locked(path.with_suffix(".lock")):
+        if path.exists():
+            stage.module.to("cpu")  # room for the engine, which has its own copy of the weights
+            torch.cuda.empty_cache()
+            try:
+                engine = load_engine(path)
+                engine(*inputs)
+                return engine, f"loaded {path.name}"
+            except Exception as error:  # noqa: BLE001 - an unusable file: build the engine again
+                print(f"cannot use {path}, building again: {type(error).__name__}: {error}"[:300], flush=True)
+            engine = None
+            gc.collect()
+            torch.cuda.empty_cache()
+            stage.module.to("cuda")
+        engine, detail = build_dynamo(stage, inputs, args)
+        try:
+            saved = save_engine(engine, inputs, path)
+            detail += f", saved {path.stat().st_size / 1e9:.1f} GB" if saved else ", not saved (more than one engine)"
+        except OSError as error:  # e.g. a full disk: the engine itself is fine
+            detail += f", not saved ({error})"
+        return engine, detail
+
+
 def build_dynamo(stage: Stage, inputs: tuple[torch.Tensor, ...], args: argparse.Namespace) -> tuple[Callable, str]:
     """torch.export + torch_tensorrt.dynamo.compile."""
     import torch_tensorrt
@@ -373,7 +494,19 @@ def build_onnx(stage: Stage, inputs: tuple[torch.Tensor, ...], args: argparse.Na
     return run, "nodes run per provider: " + ", ".join(f"{name} {count}" for name, count in ran_on.items())
 
 
-BACKENDS = {"dynamo": build_dynamo, "onnx": build_onnx}
+BACKENDS = {"dynamo": cached_dynamo, "onnx": build_onnx}
+DEFAULT_CACHE = Path("~/.cache/rby1-lerobot/tensorrt").expanduser()
+
+
+def add_engine_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--stages", nargs="+", help="convert only these stages (default: all)")
+    parser.add_argument("--min-block-size", type=int, default=5, help="dynamo: smallest subgraph to convert")
+    parser.add_argument("--optimization-level", type=int, default=3, help="dynamo: TensorRT builder level, 0-5")
+    parser.add_argument("--fp32-acc", action="store_true", help="dynamo: accumulate matmuls in FP32")
+    parser.add_argument("--engine-cache", type=Path, default=DEFAULT_CACHE,
+                        help="dynamo: keep built engines here and reuse them (default: %(default)s)")
+    parser.add_argument("--no-engine-cache", dest="engine_cache", action="store_const", const=None,
+                        help="dynamo: always build, save nothing")
 
 
 # --- Policy, inputs, measurement ---------------------------------------------------------
@@ -647,7 +780,7 @@ def main() -> None:
                                              "which may be a path on the training machine")
     parser.add_argument("--check-env", action="store_true", help="print the installed packages and exit")
     parser.add_argument("--backend", choices=["auto", *BACKENDS], default="auto")
-    parser.add_argument("--stages", nargs="+", help="convert only these stages (default: all)")
+    add_engine_arguments(parser)
     parser.add_argument("--dtype", choices=["bfloat16", "float32"],
                         help="default: bfloat16 with dynamo, float32 with onnx (ONNX Runtime rejects bfloat16)")
     parser.add_argument("--batch", help="preprocessed batch, or list of batches of equal shapes, saved with torch.save "
@@ -659,9 +792,6 @@ def main() -> None:
     parser.add_argument("--warmup", type=int, default=3)
     parser.add_argument("--error-samples", type=int, default=8,
                         help="further inputs and noise samples to compare the action on")
-    parser.add_argument("--min-block-size", type=int, default=5, help="dynamo: smallest subgraph to convert")
-    parser.add_argument("--optimization-level", type=int, default=3, help="dynamo: TensorRT builder level, 0-5")
-    parser.add_argument("--fp32-acc", action="store_true", help="dynamo: accumulate matmuls in FP32")
     parser.add_argument("--json", type=Path, help="also write the report to this file")
     parser.add_argument("--verbose", action="store_true")
     args = parser.parse_args()

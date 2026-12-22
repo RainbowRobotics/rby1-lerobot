@@ -13,6 +13,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import cv2
+import numpy as np
 import torch
 import torch.nn.functional as F
 from huggingface_hub import snapshot_download
@@ -39,29 +41,49 @@ _SIDECARS = ["config.json", "processor_config.json", "statistics.json", "embodim
 @ProcessorStepRegistry.register(name="rby1_letter_box")
 @dataclass
 class Rby1LetterBoxStep(ProcessorStep):
-    """Pad every camera image to one common square, centered on black.
+    """Pad every camera image to its own square, centered on black.
 
     The GR00T pack step stacks the cameras into a single array, which fails when their
     resolutions differ. lerobot's own ``letter_box_transform`` runs after that step.
+    Squares of different sizes are also resized to ``edge``, the size the image transform
+    resizes to first, so each camera ends up as Isaac-GR00T's per-camera padding leaves it.
     """
+
+    edge: int = 256
 
     def __call__(self, transition: EnvTransition) -> EnvTransition:
         observation = transition.get(TransitionKey.OBSERVATION) or {}
         keys = [k for k in observation if k == OBS_IMAGE or k.startswith(f"{OBS_IMAGES}.")]
         if not keys:
             return transition
-        edge = max(max(observation[k].shape[-2:]) for k in keys)
-        padded = {k: _pad_to_square(observation[k], edge) for k in keys}
+        padded = {k: _pad_to_square(observation[k]) for k in keys}
+        if len({image.shape[-1] for image in padded.values()}) > 1:
+            padded = {k: _resize_square(image, self.edge) for k, image in padded.items()}
         return {**transition, TransitionKey.OBSERVATION: {**observation, **padded}}
+
+    def get_config(self) -> dict[str, Any]:
+        return {"edge": self.edge}
 
     def transform_features(self, features):
         return features
 
 
-def _pad_to_square(image: torch.Tensor, edge: int) -> torch.Tensor:
+def _pad_to_square(image: torch.Tensor) -> torch.Tensor:
     height, width = image.shape[-2:]
+    edge = max(height, width)
     top, left = (edge - height) // 2, (edge - width) // 2
     return F.pad(image, (left, edge - width - left, top, edge - height - top))
+
+
+def _resize_square(image: torch.Tensor, edge: int) -> torch.Tensor:
+    """cv2 INTER_AREA on uint8, as in Isaac-GR00T's transform; returns uint8."""
+    if image.is_floating_point():
+        image = (image.clamp(0, 1) * 255.0).to(torch.uint8)  # as the pack step converts it
+    if image.shape[-1] == edge:
+        return image
+    frames = image.reshape(-1, *image.shape[-3:]).permute(0, 2, 3, 1).cpu().numpy()
+    resized = np.stack([cv2.resize(frame, (edge, edge), interpolation=cv2.INTER_AREA) for frame in frames])
+    return torch.from_numpy(resized).permute(0, 3, 1, 2).reshape(*image.shape[:-2], edge, edge).to(image.device)
 
 
 def _with_local_sidecars(config: Rby1GrootConfig) -> Rby1GrootConfig:
@@ -92,9 +114,11 @@ def _apply_overrides(preprocessor: PolicyProcessorPipeline, config: Rby1GrootCon
     _set_fields(preprocessor, GrootN17PackInputsStep, {"state_dropout_prob": config.state_dropout_prob})
 
     steps = [step for step in preprocessor.steps if not isinstance(step, Rby1LetterBoxStep)]
-    if any(isinstance(step, GrootN17VLMEncodeStep) and step.letter_box_transform for step in steps):
+    vlm = next(step for step in steps if isinstance(step, GrootN17VLMEncodeStep))
+    if vlm.letter_box_transform:
+        edge = vlm.shortest_image_edge or (vlm.image_target_size or [256])[0]
         pack_index = next(i for i, step in enumerate(steps) if isinstance(step, GrootN17PackInputsStep))
-        steps.insert(pack_index, Rby1LetterBoxStep())
+        steps.insert(pack_index, Rby1LetterBoxStep(edge=edge))
     preprocessor.steps = steps
 
 

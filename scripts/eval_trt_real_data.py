@@ -1,6 +1,7 @@
 """PoC: compare eager PyTorch and TensorRT on recorded frames of a LeRobot dataset.
 
     python scripts/eval_trt_real_data.py --checkpoint <fine-tuned groot or pi05> --dataset <root>
+    python scripts/eval_trt_real_data.py --checkpoint ... --dataset ... --eager   # without TensorRT
 
 The frames go through the checkpoint's own preprocessor, and the actions of
 ``export_trt_poc.py`` through its postprocessor, so all errors are in the dataset's
@@ -83,6 +84,7 @@ def main() -> None:
     parser.add_argument("--vlm-processor", default="Qwen/Qwen3-VL-2B-Instruct", help="groot: Qwen3-VL processor")
     parser.add_argument("--tokenizer", default="google/paligemma-3b-pt-224", help="pi05: tokenizer")
     parser.add_argument("--json", type=Path)
+    parser.add_argument("--eager", action="store_true", help="only compare PyTorch with the recorded actions")
     args, export_args = parser.parse_known_args()
 
     from lerobot.configs import PreTrainedConfig
@@ -114,6 +116,29 @@ def main() -> None:
     batches = split(preprocess(raw), len(items))
     print(f"{len(items)} frames, {len(set(raw['task']))} task(s), e.g. {raw['task'][0]!r}", flush=True)
 
+    names = info["features"]["action"].get("names")
+    names = next(iter(names.values())) if isinstance(names, dict) else names
+    if args.eager:
+        from export_trt_poc import load_policy, noise_for
+
+        policy = load_policy(str(args.checkpoint), torch.bfloat16)
+        with torch.no_grad():
+            chunks = [policy.predict_action_chunk({k: v.cuda() if torch.is_tensor(v) else v for k, v in b.items()},
+                                                  noise=noise_for(policy, i)).float().cpu()
+                      for i, b in enumerate(batches)]
+        decoded = postprocess(torch.cat(chunks))
+        steps = min(recorded.shape[1], decoded.shape[1])
+        recorded = recorded[:, :steps]
+        error = (decoded[:, :steps, :recorded.shape[2]].float() - recorded).abs().mean((0, 1)).tolist()
+        still = (recorded[:, :1] - recorded).abs().mean((0, 1)).tolist()
+        print(f"\nmean error in the dataset's action units, {len(items)} samples x {steps} steps")
+        print(f"{'':18}{'model':>11}{'hold still':>12}")
+        for i, (a, b) in enumerate(zip(error, still, strict=True)):
+            print(f"{str(names[i]) if names else i:18}{a:11.5f}{b:12.5f}")
+        if args.json:
+            args.json.write_text(json.dumps({"action_names": names, "mae_model": error, "mae_hold_still": still}, indent=2))
+        return
+
     with tempfile.TemporaryDirectory(prefix="trt-real-") as folder:
         torch.save(batches, f"{folder}/batches.pt")
         subprocess.run([sys.executable, Path(__file__).with_name("export_trt_poc.py"), "--checkpoint",
@@ -127,8 +152,6 @@ def main() -> None:
     steps = min(recorded.shape[1], decoded["eager"].shape[1])
     recorded = recorded[:, :steps]
     eager, trt = (decoded[name][:, :steps, :recorded.shape[2]].float() for name in ("eager", "tensorrt"))
-    names = info["features"]["action"].get("names")
-    names = next(iter(names.values())) if isinstance(names, dict) else names
     report["real_data"] = {
         "samples": len(items), "steps": steps, "action_names": names,
         "mae_eager_vs_recorded": (eager - recorded).abs().mean((0, 1)).tolist(),

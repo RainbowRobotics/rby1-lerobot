@@ -141,6 +141,13 @@ def _server_config(args: argparse.Namespace) -> int:
     return 0
 
 
+def _convert_checkpoint(args: argparse.Namespace) -> int:
+    from .server_config import convert_checkpoint
+
+    print(f"Wrote {convert_checkpoint(args.checkpoint, args.out)}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     parser = argparse.ArgumentParser(prog="rby1-profile", description=__doc__.split("\n\n")[0])
@@ -170,6 +177,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--fps", type=float, help="action fps (default: the dataset fps)")
     p.add_argument("--n_action_steps", type=int)
 
+    p = sub.add_parser("convert-checkpoint", help="rename joints of a plugin 0.1.x checkpoint (adds '.pos')")
+    p.add_argument("--checkpoint", required=True, help="checkpoint directory or Hub model repo id")
+    p.add_argument("--out", required=True, help="new directory; the weights are linked, not copied")
+
     args, rest = parser.parse_known_args(argv)
     if args.command == "export":
         return _export(args, rest)
@@ -179,6 +190,8 @@ def main(argv: list[str] | None = None) -> int:
         return _attach(args)
     if args.command == "server-config":
         return _server_config(args)
+    if args.command == "convert-checkpoint":
+        return _convert_checkpoint(args)
     return _diff(args)
 
 

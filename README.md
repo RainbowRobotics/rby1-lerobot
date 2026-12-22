@@ -386,8 +386,9 @@ measured positions (those are in the observation).
 > [!WARNING]
 > Datasets recorded before the `.pos` suffix was introduced use bare keys
 > (`right_arm_0`). Feature names must match to append episodes, so **start a new
-> dataset** rather than continuing an old one. Inference with a checkpoint trained
-> on an older dataset still works — the key order is unchanged.
+> dataset** rather than continuing an old one. The key order is unchanged, but the policy
+> server compares the names: convert a checkpoint trained on such a dataset with
+> `rby1-profile convert-checkpoint --checkpoint <old> --out <new dir>` before serving it.
 
 ## Rollout
 
@@ -449,6 +450,15 @@ Notes:
   available (network stall, server fault) the arms keep their last target and the
   mobile base is stopped. This works in joint, EE and mobile-base configurations,
   which the generic position hold would reject.
+- **After a lost server `lerobot-rollout` holds, then by default moves the arms back to the
+  pose they had at connect, in 3 s and without a collision check.** Pass
+  `--return_to_initial_position=false` to end the run without that motion.
+- `scripts/verify_remote_inference.sh` runs this setup on one machine with the fake SDK,
+  including a server that is killed mid-run.
+- PoC: `python scripts/serve_tensorrt.py --config_path=server.yaml` is the same server with
+  the GR00T N1.7 or pi0.5 model running on TensorRT engines. They are built on the first
+  start and kept in `~/.cache/rby1-lerobot/tensorrt`. See
+  [`docs/vla-test-guide.ko.md`](docs/vla-test-guide.ko.md) (Korean) for the installation.
 - The 0.6.x async client's `aggregate_fn` / `chunk_size_threshold` have no
   counterpart; tune `--inference.chunk_merge={auto,append,aligned}`,
   `--inference.blend_steps/--inference.blend_weight` and `--inference.refill_seconds`
@@ -678,7 +688,7 @@ LeRobot commands that do not apply to RB-Y1:
 | [`lerobot-robot-rby1/`](lerobot-robot-rby1) | RB-Y1 follower robot plugin (`--robot.type=rby1`) |
 | [`lerobot-teleoperator-rby1/`](lerobot-teleoperator-rby1) | RB-Y1 teleoperator plugins (`--teleop.type=rby1_leader_arm`, `--teleop.type=rby1_vr`) |
 | [`lerobot-policy-rby1/`](lerobot-policy-rby1) | LeRobot policy plugin (`--policy.type=rby1_groot`): GR00T N1.7 with configurable image preprocessing |
-| [`scripts/`](scripts) | Policy plugin check, TensorRT export PoC and its evaluation on recorded data and in LIBERO |
+| [`scripts/`](scripts) | Policy plugin and remote inference checks, TensorRT export and serving PoC and its evaluation on recorded data and in LIBERO |
 | [`tests/`](tests) | Hardware-free tests using a fake `rby1_sdk` |
 
 ## Resources

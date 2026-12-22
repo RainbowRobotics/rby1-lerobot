@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +21,7 @@ from . import profile as rprofile
 logger = logging.getLogger(__name__)
 
 DEFAULT_LISTEN = "tcp/0.0.0.0:7447"
+_BARE_POSITION = re.compile(r"(?:torso|right_arm|left_arm|head|right_gripper|left_gripper)_\d+")
 
 
 def _load_json(path: Path) -> dict[str, Any]:
@@ -66,6 +68,35 @@ def dataset_from_checkpoint(checkpoint_dir: Path) -> str | None:
     return dataset.get("repo_id")
 
 
+def _current_name(name: str) -> str:
+    """``right_arm_0`` -> ``right_arm_0.pos``: plugin 0.1.x recorded positions without the suffix."""
+    return f"{name}.pos" if _BARE_POSITION.fullmatch(name) else name
+
+
+def _rename_all(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {key: _rename_all(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_rename_all(item) for item in value]
+    return _current_name(value) if isinstance(value, str) else value
+
+
+def convert_checkpoint(checkpoint: str, out: str | Path) -> Path:
+    """Copy a checkpoint trained on bare joint names, with the names the plugin uses now.
+
+    lerobot's policy server rejects a checkpoint whose saved action names differ from the
+    robot's. Only names change; the order and the weights (linked, not copied) do not.
+    """
+    source, out = resolve_checkpoint(checkpoint), Path(out).expanduser()
+    out.mkdir(parents=True)  # never write into an existing checkpoint
+    for path in source.iterdir():
+        if path.name == "config.json" or (path.name.startswith("policy_") and path.suffix == ".json"):
+            (out / path.name).write_text(json.dumps(_rename_all(_load_json(path)), indent=2) + "\n")
+        else:
+            (out / path.name).symlink_to(path.resolve())
+    return out
+
+
 def _feature_entry(name: str, feature: dict[str, Any], semantics: str) -> dict[str, Any]:
     """Mirror lerobot.rollout.context._feature_spec: video/image -> rgb uint8 without names."""
     image = feature["dtype"] in {"video", "image"}
@@ -77,7 +108,7 @@ def _feature_entry(name: str, feature: dict[str, Any], semantics: str) -> dict[s
         "semantics": f"rgb-{name.rsplit('.', 1)[-1]}-v1" if image else semantics,
     }
     if not image:
-        entry["names"] = list(feature.get("names") or [])
+        entry["names"] = [_current_name(n) for n in feature.get("names") or []]
     return entry
 
 
@@ -94,6 +125,12 @@ def build_server_config(
 ) -> dict[str, Any]:
     ckpt_dir = resolve_checkpoint(checkpoint)
     policy_cfg = _load_json(ckpt_dir / "config.json")
+    saved_names = policy_cfg.get("action_feature_names") or []
+    if saved_names != _rename_all(saved_names):
+        raise ValueError(
+            "The checkpoint uses joint names without '.pos' (plugin 0.1.x), which the policy server "
+            f"rejects. First run: rby1-profile convert-checkpoint --checkpoint {checkpoint} --out <dir>"
+        )
     dataset = dataset or dataset_from_checkpoint(ckpt_dir)
     if not dataset:
         raise ValueError(

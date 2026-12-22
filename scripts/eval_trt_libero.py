@@ -25,7 +25,15 @@ from typing import Any
 
 import torch
 from eval_trt_real_data import split
-from export_trt_poc import convert_stages, groot_stages, load_policy, noise_for, pi05_stages, record_inputs
+from export_trt_poc import (
+    add_engine_arguments,
+    convert_stages,
+    groot_stages,
+    load_policy,
+    noise_for,
+    pi05_stages,
+    record_inputs,
+)
 
 
 def camera_names(config: Any) -> dict[str, str]:
@@ -37,14 +45,14 @@ def camera_names(config: Any) -> dict[str, str]:
     return {"agentview_image": "image", "robot0_eye_in_hand_image": wrist.pop()}
 
 
-def pad_left(batch: dict[str, torch.Tensor], length: int, pad_token: int) -> dict[str, torch.Tensor]:
+def pad_left(batch: dict[str, Any], length: int, pad_token: int) -> dict[str, Any]:
     """Engines have a fixed prompt length, and the tasks' instructions do not."""
     shape = batch["input_ids"].shape
     missing = length - shape[1]
     if missing < 0:
         raise ValueError(f"the prompt has {shape[1]} tokens: raise --tokens")
     return {k: torch.nn.functional.pad(v, (missing, 0), value=pad_token if k == "input_ids" else 0)
-            if v.shape == shape else v for k, v in batch.items()}
+            if isinstance(v, torch.Tensor) and v.shape == shape else v for k, v in batch.items()}
 
 
 class BatchOne:
@@ -183,13 +191,14 @@ def main() -> None:
     parser.add_argument("--tokens", type=int, default=192, help="groot: prompt length the engines are built for")
     parser.add_argument("--pad-token", type=int, default=151643, help="Qwen3-VL's <|endoftext|>")
     parser.add_argument("--json", type=Path)
+    add_engine_arguments(parser)
     args = parser.parse_args()
     if args.compare:
         return compare_runs(*args.compare)
     if not args.checkpoint:
         parser.error("--checkpoint is required")
     # What convert_stages reads from export_trt_poc.py's command line.
-    vars(args).update(stages=None, iterations=20, warmup=3, min_block_size=5, optimization_level=3, fp32_acc=False)
+    vars(args).update(iterations=20, warmup=3)
     with tempfile.TemporaryDirectory(prefix="trt-poc-") as args.workdir:
         result = evaluate(args)
     if args.json:
