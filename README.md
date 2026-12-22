@@ -209,7 +209,9 @@ lerobot-teleoperate \
   --teleop.mapping.angular_speed=40`.
 - Omit `--teleop.arm.*` to drive only the base. The same flags work with `lerobot-record`.
 - Base actions follow the LeRobot convention: `x.vel` / `y.vel` in m/s (body frame, x forward,
-  y left) and `theta.vel` in deg/s, counter-clockwise positive. The robot clamps them to
+  y left) and `theta.vel` in deg/s, counter-clockwise positive (keep the default
+  `--robot.theta_vel_unit=deg/s`: LeRobot's keyboard / gamepad mapping always sends deg/s).
+  The robot clamps them to
   `mobile_base_max_linear_velocity` (m/s) and `mobile_base_max_angular_velocity` (rad/s, so
   the default 1.4 is about 80 deg/s), and stops the base `mobile_base_hold_time` after the
   actions stop.
@@ -319,8 +321,10 @@ pressing → / `n`, because the hands are mapped absolutely and any difference i
 within 0.5 s. If the body is not tracked at that moment, the loop waits (nothing is
 recorded) until it is.
 
-`use_head`, `use_gripper` and `use_mobile_base` must match between `--robot.*` and
-`--teleop.*` (the teleoperator defaults all three to `true`). The same flags work
+`use_head`, `use_gripper` (with `use_<side>_gripper`) and `use_mobile_base` must match
+between `--robot.*` and `--teleop.*` (the teleoperator defaults them to `true`). Datasets
+recorded with the former whole-body branch hold `theta.vel` in rad/s: to add episodes to
+one, or to run its policy, set `--robot.theta_vel_unit=rad/s`; the teleoperator follows. The same flags work
 with `lerobot-record`. Tuning fields (filters, slew, base gains, pinch thresholds)
 are listed with their defaults in
 [`config_rby1_vr_wholebody.py`](lerobot-teleoperator-rby1/lerobot_teleoperator_rby1/config_rby1_vr_wholebody.py).
@@ -382,6 +386,7 @@ records their values. The old policy-client commands are described in
 | `ready_on_record_reset` / `record_reset_gripper_wait` | `False` / `0.5` | `lerobot-record`: at the end of each episode open the grippers, wait this long (s), move to the ready pose once and stay idle until the next episode starts recording |
 | `gripper_max_open` | `1.0` | How far the grippers open, as a fraction of the mechanical range (`0.5` = half). Gripper value 1.0 then means this limited opening; homing still opens fully once |
 | `use_mobile_base` | `False` | Enable base control (Model M/A) |
+| `theta_vel_unit` | `deg/s` | Unit of the `theta.vel` action, sent and recorded. `rad/s` is for datasets and policies made with 0.3.x or the whole-body branch. `rby1_vr` and `rby1_vr_wholebody` follow this option; LeRobot's keyboard / gamepad base teleop always sends deg/s |
 | `use_velocity` | `False` | Add `.vel` channels to observations |
 | `use_torque` | `False` | Add `.torque` channels to observations |
 | `use_ft_sensor` | `False` | Add the raw wrist force / torque readings of each enabled arm to observations |
@@ -443,7 +448,7 @@ records their values. The old policy-client commands are described in
 |-----------|---------|-------------|
 | `mobile_base_hold_time` | `0.5` | The base keeps the last velocity this long (s) after the stream stops |
 | `mobile_base_max_linear_velocity` | `0.6` | Clamp of the x / y speed (m/s) |
-| `mobile_base_max_angular_velocity` | `1.4` | Clamp of the yaw rate in rad/s (≈ 80 deg/s; the `theta.vel` action is deg/s) |
+| `mobile_base_max_angular_velocity` | `1.4` | Clamp of the yaw rate in rad/s (≈ 80 deg/s), whatever `theta_vel_unit` is |
 | `mobile_base_linear_acceleration_limit` / `mobile_base_angular_acceleration_limit` | `None` | SE2 acceleration limits (m/s², rad/s²), applied when both are set |
 
 **Robot profile** — `profile_out`, `profile_in`, `profile_mode`, `profile_force`:
@@ -499,7 +504,7 @@ Keys follow the LeRobot naming convention:
 |------|-----|---------|
 | Joint position | `<joint>.pos` | `right_arm_0.pos`, `torso_0.pos` |
 | Gripper position | `<gripper>.pos` | `right_gripper_0.pos` (1.0 = open) |
-| Mobile base velocity | `x.vel`, `y.vel` (m/s), `theta.vel` (deg/s, counter-clockwise +) | action only |
+| Mobile base velocity | `x.vel`, `y.vel` (m/s), `theta.vel` (`theta_vel_unit`, deg/s by default; counter-clockwise +) | action only |
 | Joint velocity (`use_velocity`) | `<joint>.vel` | `right_arm_0.vel` |
 | Joint torque (`use_torque`) | `<joint>.torque` | `right_arm_0.torque` |
 | Wrist force / torque (`use_ft_sensor`) | `<side>_ft.{fx,fy,fz,tx,ty,tz}` (N, Nm, sensor frame) | `right_ft.fx` |
@@ -748,17 +753,17 @@ Changes in 0.4.0:
 - **Requires lerobot 0.7.1** (`lerobot>=0.7.1,<0.8`). To stay on lerobot 0.7.0, use the
   `v0.3.1` tag and the install steps in its README
   (`git clone --branch v0.3.1 https://github.com/rainbowrobotics/rby1-lerobot.git`).
-- **`theta.vel` is deg/s** (was rad/s), the LeRobot mobile-base convention, so LeRobot's
-  keyboard / gamepad base teleop (see [Mobile base](#mobile-base-keyboard-or-gamepad)) turns
-  the base at the speed it asks for. `mobile_base_max_angular_velocity` stays in rad/s.
-  The VR teleoperator sends the same rotation speed as before, now in deg/s. Code that
-  sends `theta.vel` itself must convert (`math.degrees`).
-- **Mobile-base datasets recorded with 0.3.x hold `theta.vel` in rad/s.** Their robot profile
-  is rejected by `--robot.profile_in` and by recording more episodes into them. Keep using
-  `v0.3.1` with such a dataset, or multiply its `theta.vel` column by 180/π and set
-  `"format_version": 3` in its `meta/rby1_profile.json`. Datasets without the base are not
-  affected.
-- **Semantics string ends in `-v2`** (e.g. `rby1-a-v12-radians-gripper01-v2`) for new
+- **`theta.vel` is deg/s by default** (was rad/s), the LeRobot mobile-base convention, so
+  LeRobot's keyboard / gamepad base teleop (see [Mobile base](#mobile-base-keyboard-or-gamepad))
+  turns the base at the speed it asks for. `mobile_base_max_angular_velocity` stays in rad/s.
+  The VR teleoperators turn the base as before and send the unit the robot takes. Code that
+  sends `theta.vel` itself must convert (`math.degrees`) or set `--robot.theta_vel_unit=rad/s`.
+- **Mobile-base datasets recorded with 0.3.x or the whole-body branch hold `theta.vel` in
+  rad/s.** Use them, and the policies trained on them, with `--robot.theta_vel_unit=rad/s`:
+  recording more episodes into such a dataset or passing it as `--robot.profile_in` with the
+  other unit is refused. On a robot that always works with such data, put
+  `theta_vel_unit: rad/s` in its `robot.yaml`. Datasets without the base are not affected.
+- **Semantics string ends in `-v2`** (e.g. `rby1-a-v12-radians-gripper01-v2`; `-v1` with a base in rad/s) for new
   datasets. Existing datasets keep the string in their profile, so their
   `rby1-profile server-config` output still matches.
 - **Recorded actions are the applied commands** (LeRobot's `record_sent_action`): targets

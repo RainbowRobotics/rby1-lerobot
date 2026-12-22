@@ -24,7 +24,7 @@ from lerobot.cameras import CameraConfig, Cv2Rotation  # noqa: F401  (used by th
 from lerobot.cameras.realsense.configuration_realsense import RealSenseCameraConfig  # noqa: F401
 from lerobot.robots.config import RobotConfig
 
-from . import robot_defaults
+from . import robot_defaults, theta_vel
 from .constants import (  # noqa: F401  (ready poses are re-exported for callers)
     ARM_DOF,
     ARM_TARGET_GAINS,
@@ -192,9 +192,14 @@ class Rby1Config(RobotConfig):
     gripper_max_open: float = 1.0
 
     # Enable the omnidirectional mobile base. When True, send_action consumes
-    # the base velocity action keys (x.vel, y.vel in m/s, theta.vel in deg/s)
-    # and forwards them to the robot as an SE2 velocity command.
+    # the base velocity action keys (x.vel, y.vel in m/s, theta.vel in
+    # theta_vel_unit) and forwards them to the robot as an SE2 velocity command.
     use_mobile_base: bool = False
+    # Unit of the theta.vel action, sent and recorded: "deg/s" (LeRobot's
+    # convention) or "rad/s", for datasets and policies made with plugin 0.3.x or
+    # the whole-body branch. The RB-Y1 VR teleoperators follow this option;
+    # LeRobot's keyboard / gamepad base teleop always sends deg/s.
+    theta_vel_unit: str = theta_vel.DEG_PER_S
 
     # Include joint velocities / torques in observation_features
     use_velocity: bool = False
@@ -396,7 +401,7 @@ class Rby1Config(RobotConfig):
     # decelerates to a stop. Keep it short: it is how far the base coasts.
     mobile_base_hold_time: float = 0.5
     # Base velocity commands are clamped to these limits: m/s for the x/y
-    # speed, rad/s for yaw (the SDK's unit; theta.vel actions are deg/s, so
+    # speed, rad/s for yaw (the SDK's unit; theta.vel actions are deg/s by default, so
     # the default 1.4 rad/s is about 80 deg/s). The defaults are the rby1_vr
     # joystick maximum.
     mobile_base_max_linear_velocity: float = 0.6
@@ -474,6 +479,10 @@ class Rby1Config(RobotConfig):
         if not 0.0 < self.gripper_max_open <= 1.0:
             raise ValueError(
                 f"Rby1Config.gripper_max_open must be in (0, 1], got {self.gripper_max_open}."
+            )
+        if self.theta_vel_unit not in theta_vel.UNITS:
+            raise ValueError(
+                f'Rby1Config.theta_vel_unit must be "deg/s" or "rad/s", got "{self.theta_vel_unit}".'
             )
         if self.use_head and self.action_mode != "wholebody":
             raise ValueError('Rby1Config.use_head is only supported with action_mode="wholebody".')

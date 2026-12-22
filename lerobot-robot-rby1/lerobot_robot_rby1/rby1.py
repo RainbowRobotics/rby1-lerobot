@@ -40,7 +40,6 @@ from __future__ import annotations
 
 import json
 import logging
-import math
 import time
 from typing import Any
 
@@ -53,7 +52,7 @@ from lerobot.utils.errors import DeviceAlreadyConnectedError, DeviceNotConnected
 from . import command_builders as cb
 from . import model_probe
 from . import profile as rprofile
-from . import robot_defaults
+from . import robot_defaults, theta_vel
 from .action_period import ActionPeriodEstimator
 from .config_rby1 import (
     READY_HEAD,
@@ -145,6 +144,7 @@ class Rby1(Robot):
     def __init__(self, config: Rby1Config) -> None:
         super().__init__(config)
         self._config = config
+        theta_vel.set_robot_unit(config.theta_vel_unit)  # for this process's VR teleoperator
         # lerobot rollout (>= 0.7.0) only position-holds robots whose
         # actions are all position targets; the EE and mobile-base modes are not.
         self.supports_position_hold = (
@@ -980,7 +980,7 @@ class Rby1(Robot):
         if self._config.use_mobile_base:
             linear, angular = self._base_velocity_from_action(action)
             sent.update(
-                {"x.vel": float(linear[0]), "y.vel": float(linear[1]), "theta.vel": math.degrees(angular)}
+                {"x.vel": float(linear[0]), "y.vel": float(linear[1]), "theta.vel": theta_vel.from_rad(angular, self._config.theta_vel_unit)}
             )
         self._last_sent = dict(sent)
         return sent
@@ -1258,9 +1258,9 @@ class Rby1(Robot):
     def _base_velocity_from_action(self, action: dict[str, Any]) -> tuple[np.ndarray, float]:
         """SE2 base command from an action, clamped to the limits.
 
-        The action follows the LeRobot convention (``x.vel`` / ``y.vel`` m/s,
-        ``theta.vel`` deg/s); the result is in the SDK's units: linear xy in m/s,
-        yaw rate in rad/s.
+        The action has ``x.vel`` / ``y.vel`` in m/s and ``theta.vel`` in
+        ``theta_vel_unit`` (deg/s, LeRobot's convention, by default); the result is
+        in the SDK's units: linear xy in m/s, yaw rate in rad/s.
         """
         cfg = self._config
         linear = np.array(
@@ -1271,7 +1271,7 @@ class Rby1(Robot):
             linear *= cfg.mobile_base_max_linear_velocity / speed
         angular = float(
             np.clip(
-                math.radians(action.get("theta.vel", 0.0)),
+                theta_vel.to_rad(action.get("theta.vel", 0.0), cfg.theta_vel_unit),
                 -cfg.mobile_base_max_angular_velocity,
                 cfg.mobile_base_max_angular_velocity,
             )

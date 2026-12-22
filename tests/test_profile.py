@@ -314,31 +314,54 @@ def test_v1_joint_mode_torso_profile_is_rejected(tmp_path) -> None:
         _connect(profile_in=str(path), use_torso=True, use_gripper=True)
 
 
-# ── Format 2 (plugin 0.3.1): theta.vel was rad/s ────────────────────────────
+# ── Format 2 (plugin 0.3.1): theta.vel in rad/s ─────────────────────────────
 V2_BASE_PROFILE = Path(__file__).parent / "data" / "profile_v2_base.json"  # Model M, use_mobile_base
 
 
-def test_v2_mobile_base_profile_is_rejected(tmp_path) -> None:
-    """A 0.3.1 mobile-base dataset holds theta.vel in rad/s; 0.4.0 records deg/s."""
+def test_v2_mobile_base_profile_needs_rad_per_s(tmp_path) -> None:
+    """0.3.1 and the whole-body branch recorded theta.vel in rad/s; the default is deg/s."""
     assert json.loads(V2_BASE_PROFILE.read_text())["format_version"] == 2
     data = rprofile.load_profile(V2_BASE_PROFILE)
     assert data["format_version"] == rprofile.FORMAT_VERSION
     assert data["robot"]["semantics"] == "rby1-m-v12-radians-gripper01-v1"  # kept for its server configs
-    assert "theta.vel recorded in rad/s" in data[rprofile.UPGRADE_ERRORS_KEY]["use_mobile_base"]
+    assert data["robot_config"]["theta_vel_unit"] == "rad/s"
+    assert rprofile.UPGRADE_ERRORS_KEY not in data
 
-    # Rollout / recording with the same settings fails before the robot moves.
-    with pytest.raises(ValueError, match="theta.vel recorded in rad/s"):
-        _connect(model="m", profile_in=str(V2_BASE_PROFILE), use_mobile_base=True)
-    # Recording more episodes into that dataset is refused too.
+    # Rollout / recording with the default unit fails before the robot moves.
+    options = {"model": "m", "profile_in": str(V2_BASE_PROFILE), "use_mobile_base": True, "use_gripper": True}
+    with pytest.raises(ValueError, match='theta_vel_unit: profile="rad/s" robot="deg/s"'):
+        _connect(**options)
+    _connect(**options, theta_vel_unit="rad/s").disconnect()
+
+    # The same holds for recording more episodes into that dataset.
+    def profile(unit: str) -> dict:
+        cfg = Rby1Config(address="stub.invalid:1", model="m", version="1.2", use_mobile_base=True, theta_vel_unit=unit)
+        semantics = rprofile.default_semantics("m", "1.2")
+        return rprofile.build_profile(
+            cfg, robot={"model": "m", "version": "1.2", "semantics": semantics}, version="1.2"
+        )
+
     dataset = tmp_path / "ds" / "meta" / rprofile.PROFILE_FILENAME
     dataset.parent.mkdir(parents=True)
     dataset.write_text(V2_BASE_PROFILE.read_text())
-    cur = rprofile.build_profile(
-        Rby1Config(address="stub.invalid:1", model="m", version="1.2", use_mobile_base=True),
-        robot={"model": "m", "version": "1.2"}, version="1.2",
-    )
-    with pytest.raises(ValueError, match="theta.vel recorded in rad/s"):
-        rprofile.write_profile(dataset, cur)
+    with pytest.raises(ValueError, match="theta_vel_unit"):
+        rprofile.write_profile(dataset, profile("deg/s"))
+    diffs = rprofile.diff_profiles(data, profile("rad/s"))
+    assert [d for d in diffs if d.severity == rprofile.ERROR] == []
+
+    # The semantics tag names the unit, so a model never runs with the other one.
+    assert profile("rad/s")["robot"]["semantics"] == "rby1-m-v12-radians-gripper01-v1"
+    assert profile("deg/s")["robot"]["semantics"] == "rby1-m-v12-radians-gripper01-v2"
+
+
+def test_theta_vel_unit_does_not_matter_without_a_base() -> None:
+    def profile(**kw) -> dict:
+        return rprofile.build_profile(Rby1Config(address="stub.invalid:1", model="a", version="1.2", **kw))
+
+    assert rprofile.diff_profiles(profile(), profile(theta_vel_unit="rad/s")) == []
+    base = {"use_mobile_base": True}
+    diffs = rprofile.diff_profiles(profile(**base), profile(**base, theta_vel_unit="rad/s"))
+    assert [(d.key, d.severity) for d in diffs] == [("robot_config.theta_vel_unit", rprofile.ERROR)]
 
 
 def test_v2_profile_without_base_still_matches() -> None:
@@ -355,5 +378,6 @@ def test_v1_profile_is_upgraded_through_every_format() -> None:
     upgraded = rprofile.upgrade_profile(data)
     assert upgraded["format_version"] == rprofile.FORMAT_VERSION
     assert upgraded["upgraded_from_format"] == 1
-    # Both the 0.3.0 torso note and the 0.3.1 base note are kept.
-    assert set(upgraded[rprofile.UPGRADE_ERRORS_KEY]) == {"use_torso", "use_mobile_base"}
+    # Both the 0.3.0 torso note and the rad/s base are kept.
+    assert set(upgraded[rprofile.UPGRADE_ERRORS_KEY]) == {"use_torso"}
+    assert upgraded["robot_config"]["theta_vel_unit"] == "rad/s"

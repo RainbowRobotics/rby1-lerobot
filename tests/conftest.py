@@ -35,6 +35,14 @@ def _register_plugins() -> None:
     register_third_party_plugins()
 
 
+@pytest.fixture(autouse=True)
+def _forget_theta_vel_unit(monkeypatch) -> None:
+    """The unit the VR teleoperators send is that of the last robot of the process."""
+    from lerobot_robot_rby1 import theta_vel
+
+    monkeypatch.setattr(theta_vel, "_robot_unit", None)
+
+
 @pytest.fixture(scope="module")
 def connected_robot():
     """A Rby1 (Model A, v1.2) connected to the fake SDK; connect() takes ~6 s."""

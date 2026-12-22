@@ -41,6 +41,10 @@ class Rby1VRWholebodyConfig(TeleoperatorConfig):
     # ── Emitted action groups (must match the follower Rby1Config) ───
     use_head: bool = True
     use_gripper: bool = True
+    # Per-side gripper switches (only used when use_gripper=True); a side that
+    # is off emits no <side>_gripper_0.pos action.
+    use_right_gripper: bool = True
+    use_left_gripper: bool = True
     use_mobile_base: bool = True
     # Swap the gripper open/close command.
     gripper_invert: bool = False

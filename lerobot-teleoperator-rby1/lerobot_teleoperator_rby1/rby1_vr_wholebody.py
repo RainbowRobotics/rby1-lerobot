@@ -54,6 +54,7 @@ import numpy as np
 from lerobot.teleoperators.teleoperator import Teleoperator
 from lerobot.utils.errors import DeviceAlreadyConnectedError, DeviceNotConnectedError
 
+from lerobot_robot_rby1 import theta_vel
 from lerobot_robot_rby1.record_phase import RECORD, RESET, record_phase
 
 from .config_rby1_vr_wholebody import Rby1VRWholebodyConfig
@@ -233,13 +234,21 @@ class Rby1VRWholebody(Teleoperator):
         if cfg.use_head:
             names = names + HEAD_POS_NAMES
         features: dict[str, type] = {n: float for n in names}
-        if cfg.use_gripper:
-            features[f"right_gripper_0{POS_SUFFIX}"] = float
-            features[f"left_gripper_0{POS_SUFFIX}"] = float
+        for side in self._gripper_sides:
+            features[f"{side}_gripper_0{POS_SUFFIX}"] = float
         if cfg.use_mobile_base:
             for n in BASE_VEL_NAMES:
                 features[n] = float
         return features
+
+    @property
+    def _gripper_sides(self) -> tuple[str, ...]:
+        """Sides whose pinch drives a gripper action (same rule as Rby1; both arms are always in use)."""
+        cfg = self._config
+        if not cfg.use_gripper:
+            return ()
+        sides = (("right", cfg.use_right_gripper), ("left", cfg.use_left_gripper))
+        return tuple(side for side, used in sides if used)
 
     @property
     def feedback_features(self) -> dict[str, type]:
@@ -507,15 +516,14 @@ class Rby1VRWholebody(Teleoperator):
         action.update({k: float(v) for k, v in zip(LEFT_NULL_NAMES, tg.q_ns["left"])})
         if cfg.use_head:
             action.update({k: float(v) for k, v in zip(HEAD_POS_NAMES, tg.head)})
-        if cfg.use_gripper:
-            # Dataset convention: 1.0 = open, 0.0 = closed.
-            for side in ("right", "left"):
-                value = 0.0 if tg.closed[side] else 1.0
-                action[f"{side}_gripper_0{POS_SUFFIX}"] = 1.0 - value if cfg.gripper_invert else value
+        # Dataset convention: 1.0 = open, 0.0 = closed.
+        for side in self._gripper_sides:
+            value = 0.0 if tg.closed[side] else 1.0
+            action[f"{side}_gripper_0{POS_SUFFIX}"] = 1.0 - value if cfg.gripper_invert else value
         if cfg.use_mobile_base:
             action["x.vel"] = float(tg.base_v[0])
             action["y.vel"] = float(tg.base_v[1])
-            action["theta.vel"] = float(tg.base_w)
+            action["theta.vel"] = theta_vel.from_rad(tg.base_w, theta_vel.robot_unit())  # base_w: rad/s
         return action
 
     def _log_status(self, now: float, snap: Snapshot | None, tg: Targets | None) -> None:
