@@ -502,6 +502,7 @@ see [Keeping robots consistent](#keeping-robots-consistent-robot-profile).
 | `torso_target_deg` | ready pose (`[0, 0, 0, 20, 0, 0]`) | The torso target (deg, `torso_0..5`) |
 | `use_gripper` | `True` | Read gripper state from trigger buttons |
 | `use_right_gripper` / `use_left_gripper` | `True` | Per-side gripper action (a side whose arm or switch is off emits none); must match the robot's flags of the same name |
+| `gripper_max_open` | `1.0` | Gripper action of a fully opened trigger: with `0.5` the gripper opens halfway and the dataset holds 0–0.5. The robot option of the same name keeps the action at 0–1 and limits the gripper itself; set only one of the two |
 | `control_frequency` | `100.0` | Leader arm control loop frequency (Hz) |
 | `init_duration` | `5.0` | Time (s) to reach ready pose on `connect()` |
 | `resync_speed_deg_s` | `60.0` | Speed (deg/s per joint) at which the output catches up with the arm after a button press, when the arm was moved while the button was released |

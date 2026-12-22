@@ -355,7 +355,7 @@ class Rby1LeaderArm(Teleoperator):
         triggers = {"right": right_trigger, "left": left_trigger}
         for side in self._gripper_sides:
             action[f"{side}_gripper_0{POS_SUFFIX}"] = float(
-                np.clip(triggers[side] / cfg.gripper_trigger_max, 0.0, 1.0)
+                np.clip(triggers[side] / cfg.gripper_trigger_max, 0.0, 1.0) * cfg.gripper_max_open
             )
 
         return action

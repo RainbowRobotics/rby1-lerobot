@@ -168,6 +168,10 @@ class Rby1LeaderArmConfig(TeleoperatorConfig):
     # Raw trigger range is [0, gripper_trigger_max].
     # Normalised to 0.0–1.0 for the action dict.
     gripper_trigger_max: float = 1000.0
+    # Gripper action of a fully opened trigger: 0.5 opens the gripper halfway.
+    # Closed stays 0.0. The action and the dataset hold the reduced value; a
+    # robot with its own Rby1Config.gripper_max_open scales it once more.
+    gripper_max_open: float = 1.0
 
     # ── Startup ───────────────────────────────────────────────────────
     # Seconds to wait after starting the control loop for the leader arm
@@ -227,6 +231,8 @@ class Rby1LeaderArmConfig(TeleoperatorConfig):
         self._check_len("viscous_gain", self.viscous_gain, _LEADER_DOF)
         if self.control_frequency <= 0:
             raise ValueError("control_frequency must be > 0")
+        if not 0.0 < self.gripper_max_open <= 1.0:
+            raise ValueError(f"gripper_max_open must be in (0, 1], got {self.gripper_max_open}.")
         if self.init_duration < 0:
             raise ValueError("init_duration must be >= 0")
         if self.resync_speed_deg_s <= 0:
