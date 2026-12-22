@@ -47,9 +47,16 @@ class Rby1Gripper:
     mechanical range found by homing (1.0 = the full range, 0.5 = half). The
     homing sweep itself still travels the full range once — that is how the
     range is measured — and then the grippers move to the limited open position.
+
+    ``position_torque`` (Nm) limits the torque used to follow the targets.
     """
 
-    def __init__(self, sides: tuple[str, ...] = SIDES, max_open: float = 1.0) -> None:
+    def __init__(
+        self,
+        sides: tuple[str, ...] = SIDES,
+        max_open: float = 1.0,
+        position_torque: float = GRIPPER_POSITION_TORQUE,
+    ) -> None:
         unknown = set(sides) - set(SIDES)
         if unknown or not sides:
             raise ValueError(f"Rby1Gripper sides must be a non-empty subset of {SIDES}, got {sides}.")
@@ -58,6 +65,7 @@ class Rby1Gripper:
         # Motor IDs in use (ID = index in SIDES: 0 = right, 1 = left).
         self._ids: list[int] = [GRIPPER_IDS[SIDES.index(side)] for side in SIDES if side in sides]
         self._max_open = float(max_open)
+        self._position_torque = float(position_torque)
         self._bus = None
         # Encoder values (radians) discovered during homing.
         self._open_rad: np.ndarray = np.zeros(2)
@@ -185,7 +193,7 @@ class Rby1Gripper:
         )
         _set_mode(rby.DynamixelBus.CurrentBasedPositionControlMode)
         self._bus.group_sync_write_send_torque(
-            [(dev_id, GRIPPER_POSITION_TORQUE) for dev_id in self._ids]
+            [(dev_id, self._position_torque) for dev_id in self._ids]
         )
 
         # Both motors read low encoder = OPEN, high encoder = CLOSED (verified

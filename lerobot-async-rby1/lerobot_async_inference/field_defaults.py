@@ -18,6 +18,7 @@ FIELD_VALUES = {
     "joint_impedance_torso_damping_ratio": 0.7,
     "unlimited_mode": True,
     "joint_startup_ramp_after_ready_pose": False,
+    "gripper_position_torque": 0.3,
 }
 
 

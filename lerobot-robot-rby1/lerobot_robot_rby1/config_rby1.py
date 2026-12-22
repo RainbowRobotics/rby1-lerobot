@@ -33,6 +33,7 @@ from .constants import (  # noqa: F401  (ready poses are re-exported for callers
     DEFAULT_NULL_RIGHT_DEG,
     DEFAULT_RIGHT_ARM_JOINT_LIMITS,
     DEFAULT_TORSO_JOINT_LIMITS,
+    GRIPPER_POSITION_TORQUE,
     HEAD_DOF,
     READY_HEAD,
     READY_LEFT,
@@ -194,6 +195,10 @@ class Rby1Config(RobotConfig):
     # same between recording and inference. The homing sweep on connect still
     # opens the grippers fully once to measure the range.
     gripper_max_open: float = 1.0
+
+    # Largest torque (Nm) with which the grippers follow their target, i.e. how
+    # firmly they hold an object. Homing always uses GRIPPER_HOMING_TORQUE.
+    gripper_position_torque: float = GRIPPER_POSITION_TORQUE
 
     # Enable the omnidirectional mobile base. When True, send_action consumes
     # the base velocity action keys (x.vel, y.vel in m/s, theta.vel in
@@ -486,6 +491,10 @@ class Rby1Config(RobotConfig):
         if not 0.0 < self.gripper_max_open <= 1.0:
             raise ValueError(
                 f"Rby1Config.gripper_max_open must be in (0, 1], got {self.gripper_max_open}."
+            )
+        if not self.gripper_position_torque > 0:
+            raise ValueError(
+                f"Rby1Config.gripper_position_torque must be > 0, got {self.gripper_position_torque}."
             )
         if self.theta_vel_unit not in theta_vel.UNITS:
             raise ValueError(

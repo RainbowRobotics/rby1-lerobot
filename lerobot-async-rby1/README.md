@@ -65,6 +65,7 @@ did with plugin 0.1.x. The `rby1-robot-*` commands use the plugin's current defa
 | `joint_impedance_torso_torque_limit`, `joint_impedance_torso_damping_ratio` (torso hold) | 500, 0.7 | 270 … 120, 1.0 |
 | `unlimited_mode` | `true` | EE mode only |
 | `joint_startup_ramp_after_ready_pose` | `false` | `true` |
+| `gripper_position_torque` | 0.3 | 0.46 |
 
 `--ready_pose_min_time` of the demo client is 1.5 s there. Change any of these on the command line
 or, for one robot, in the `legacy_client` section of its

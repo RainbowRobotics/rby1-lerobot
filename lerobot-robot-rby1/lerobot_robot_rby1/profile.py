@@ -332,7 +332,6 @@ def plugin_constants(version: str) -> dict[str, Any]:
             "record_sent_action": Rby1.record_sent_action,
             "gripper": {
                 "homing_torque": c.GRIPPER_HOMING_TORQUE,
-                "position_torque": c.GRIPPER_POSITION_TORQUE,
             },
         }
     )
@@ -417,6 +416,8 @@ def _severity(key: str) -> str | None:
         if rest.split(".", 1)[0] == "arm_q_limits":
             # Recorded by older plugins, which clipped to hard-coded limits. The
             # limits now come from the robot and are compared as robot.joint_limits.
+            return None
+        if rest == "gripper.position_torque":  # now robot_config.gripper_position_torque
             return None
         return WARN
     if section in ("plugin_version", "lerobot_version"):
@@ -684,6 +685,7 @@ _NEW_FIELD_DEFAULTS: dict[str, Any] = {
     "mobile_base_linear_acceleration_limit": None,
     "mobile_base_angular_acceleration_limit": None,
     "gripper_max_open": 1.0,
+    "gripper_position_torque": 0.46,
     "ready_on_record_reset": False,
     "record_reset_gripper_wait": 0.5,
 }

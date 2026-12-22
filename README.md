@@ -428,6 +428,7 @@ records their values. The old policy-client commands are described in
 | `use_right_gripper` / `use_left_gripper` | `True` | Per-side gripper switch (with `use_gripper=True`). A gripper is used only if its arm (`use_<side>_arm`) and its switch are on; one not in use is not powered, pinged, homed, read or commanded, so its hardware may be absent, and its `<side>_gripper_0.pos` key is not in the observation / action. Set the teleoperator's flags of the same name to match |
 | `ready_on_record_reset` / `record_reset_gripper_wait` | `False` / `0.5` | `lerobot-record`: at the end of each episode open the grippers, wait this long (s), move to the ready pose once and stay idle until the next episode starts recording |
 | `gripper_max_open` | `1.0` | How far the grippers open, as a fraction of the mechanical range (`0.5` = half). Gripper value 1.0 then means this limited opening; homing still opens fully once |
+| `gripper_position_torque` | `0.46` | Largest torque (Nm) with which the grippers follow their target: how firmly they hold an object |
 | `use_mobile_base` | `False` | Enable base control (Model M/A) |
 | `theta_vel_unit` | `deg/s` | Unit of the `theta.vel` action, sent and recorded. `rad/s` is for datasets and policies made with 0.3.x or the whole-body branch. `rby1_vr` and `rby1_vr_wholebody` follow this option; LeRobot's keyboard / gamepad base teleop always sends deg/s |
 | `use_velocity` | `False` | Add `.vel` channels to observations |

@@ -8,10 +8,12 @@ import math
 from pathlib import Path
 
 import pytest
+import rby1_sdk as rby
 import yaml
 from field_motion import play_session
 from lerobot_async_inference.field_defaults import FIELD_VALUES
 from lerobot_robot_rby1 import Rby1Config, robot_defaults
+from lerobot_robot_rby1.gripper import Rby1Gripper
 
 FIELD_MOTION = Path(__file__).parent / "data" / "field_motion.json"  # written by plugin 004bdcb
 ARM = [150.0] * 6
@@ -147,6 +149,26 @@ def test_old_client_commands_move_the_robot_as_before(robot_yaml, name, options)
     assert [event for event, _ in session] == [event for event, _ in reference]
     for step, ((_, got), (_, want)) in enumerate(zip(_normal(session), _normal(reference))):
         assert _flat(got) == pytest.approx(_flat(want), abs=1e-6), f"event {step}"
+
+
+def test_old_client_commands_hold_with_the_old_gripper_torque(robot_yaml, monkeypatch) -> None:
+    """Their plugin followed the gripper targets with 0.3 Nm; every other version with 0.46 Nm."""
+    sent = []
+    monkeypatch.setattr(rby.DynamixelBus, "group_sync_write_send_torque", lambda self, pairs: sent.append(pairs))
+    monkeypatch.setattr("lerobot_robot_rby1.gripper.GRIPPER_HOMING_STEPS", 1)
+
+    def last_torque(**options) -> dict[int, float]:
+        gripper = Rby1Gripper(position_torque=Rby1Config(**options).gripper_position_torque)
+        gripper.connect()
+        gripper.disconnect()
+        return dict(sent[-1])
+
+    assert last_torque() == {0: 0.46, 1: 0.46}
+    robot_defaults.set_command_defaults("legacy_client", FIELD_VALUES)
+    assert last_torque() == {0: 0.3, 1: 0.3}
+    assert last_torque(gripper_position_torque=0.4) == {0: 0.4, 1: 0.4}
+    with pytest.raises(ValueError, match="gripper_position_torque"):
+        Rby1Config(gripper_position_torque=0.0)
 
 
 def _flat(value, prefix="") -> dict[str, float]:

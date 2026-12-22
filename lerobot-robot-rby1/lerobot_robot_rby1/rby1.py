@@ -538,7 +538,11 @@ class Rby1(Robot):
                 for side in sides:
                     self._robot.set_tool_flange_output_voltage(side, 12)
                 time.sleep(0.5)  # allow the capacitors to stabilise
-                self._gripper = Rby1Gripper(sides, max_open=self._config.gripper_max_open)
+                self._gripper = Rby1Gripper(
+                    sides,
+                    max_open=self._config.gripper_max_open,
+                    position_torque=self._config.gripper_position_torque,
+                )
                 self._gripper.connect()
             else:
                 logger.info("No gripper in use - skipping flange power and gripper init.")
