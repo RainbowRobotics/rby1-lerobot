@@ -276,6 +276,7 @@ comments are in [`config_rby1.py`](lerobot-robot-rby1/lerobot_robot_rby1/config_
 | `use_velocity` | `False` | Add `.vel` channels to observations |
 | `use_torque` | `False` | Add `.torque` channels to observations |
 | `cameras` | `{}` | Dict of camera name → `CameraConfig` |
+| `timing_log_dir` | `None` | Write when each joint state and camera frame was read to this directory (see [Timing log](#timing-log)) |
 
 **Joint mode** (`action_mode="joint"`) — JointPosition / JointImpedance commands
 
@@ -510,6 +511,29 @@ rby1-profile diff <hf_user>/<dataset> robot.json   # exit code 1 on layout / fir
 The joint position command cutoff (`joint_position_cutoff_frequency`, default
 5 Hz) is now also applied for the session only and restored on disconnect;
 earlier versions wrote 5 Hz to the robot's stored parameters.
+
+## Timing log
+
+A dataset row does not say when its camera frames and joint positions were
+measured. To measure that, add `--robot.timing_log_dir=<dir>` to any command
+that connects the robot. Observations, actions and the dataset do not change.
+
+```bash
+lerobot-record ... --robot.timing_log_dir=$HOME/rby1_timing
+rby1-timing-report ~/rby1_timing/<YYYYmmdd_HHMMSS>    # works on any computer
+```
+
+On connect the plugin calls the SDK's `sync_time()` and reads the joint states
+at 100 Hz beside the control loop; connect fails if the clocks cannot be synced.
+The report compares the state stored with each frame with the nearest state of
+that stream.
+
+- Frame times are LeRobot's `latest_timestamp`, taken after the frame was read
+  and converted. The delay from exposure to that moment is not measured.
+- The SDK runs one state stream per connection: do not combine this option with
+  another `start_state_update()` on the same robot object.
+- Images are not written. Rows hold the full joint positions, so they can be
+  matched with dataset rows.
 
 ## Compatibility
 

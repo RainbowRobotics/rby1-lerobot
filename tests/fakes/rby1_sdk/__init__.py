@@ -10,6 +10,7 @@ lerobot_teleoperator_rby1 use (names checked against the real bindings).
 
 from __future__ import annotations
 
+import datetime
 import enum
 import logging
 import os
@@ -243,9 +244,16 @@ class _RobotInfo:
         self.robot_version = name
 
 
+class _JointState:
+    def __init__(self):
+        self.time_since_last_update = datetime.timedelta(milliseconds=1)
+
+
 class _RobotState:
     def __init__(self, n):
-        self.timestamp = time.time()
+        # pybind11 returns a naive local datetime.
+        self.timestamp = datetime.datetime.now()
+        self.joint_states = [_JointState() for _ in range(n)]
         self.position = np.zeros(n)
         self.velocity = np.zeros(n)
         self.torque = np.zeros(n)
@@ -345,6 +353,7 @@ class FakeRobot:
         self._model_name = model_name
         self._model = {"a": Model_A, "m": Model_M, "ub": Model_UB}[model_name]()
         n = self._model.robot_dof
+        self._state_stream = None
         self._q = np.zeros(n)
         self._qd = np.zeros(n)
         self._connected = False
@@ -536,6 +545,32 @@ class FakeRobot:
         s.velocity = self._qd.copy()
         s.target_position = self._q.copy()
         return s
+
+    def sync_time(self):
+        _rec("sync_time")
+        return os.environ.get("RBY1_FAKE_SYNC_FAIL") != "1"
+
+    def start_state_update(self, cb, rate):
+        _rec("start_state_update", rate)
+        if self._state_stream is not None:  # like the real SDK: a second stream is ignored
+            return
+        stop = threading.Event()
+
+        def run():
+            while not stop.wait(1.0 / rate):
+                cb(self.get_state())
+
+        thread = threading.Thread(target=run, daemon=True)
+        self._state_stream = (stop, thread)
+        thread.start()
+
+    def stop_state_update(self):
+        _rec("stop_state_update")
+        if self._state_stream is not None:
+            stop, thread = self._state_stream
+            self._state_stream = None
+            stop.set()
+            thread.join()
 
     def _apply(self, cmd):
         self.n_commands += 1

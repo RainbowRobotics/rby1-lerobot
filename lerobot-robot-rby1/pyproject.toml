@@ -33,6 +33,7 @@ Issues = "https://github.com/RainbowRobotics/rby1-lerobot/issues"
 
 [project.scripts]
 rby1-profile = "lerobot_robot_rby1.profile_cli:main"
+rby1-timing-report = "lerobot_robot_rby1.timing_report:main"
 
 [tool.rby1-lerobot]
 # LeRobot releases CI tests the plugins against. The lowest must equal the lower

@@ -321,6 +321,11 @@ class Rby1Config(RobotConfig):
     profile_mode: str = "check"
     profile_force: bool = False
 
+    # Directory for timing logs (None = off). Each connect() syncs the clocks
+    # and writes when every joint state and camera frame was read to a new
+    # folder; observations and datasets do not change. See timing_log.py.
+    timing_log_dir: str | None = None
+
     # ------------------------------------------------------------------ #
 
     def __post_init__(self) -> None:

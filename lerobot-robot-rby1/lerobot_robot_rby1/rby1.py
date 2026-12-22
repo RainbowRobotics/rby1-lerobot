@@ -68,6 +68,7 @@ from .constants import (
 )
 from .gripper import SIDES as GRIPPER_SIDES
 from .gripper import Rby1Gripper
+from .timing_log import TimingLog, frame_time_ns
 
 logger = logging.getLogger(__name__)
 
@@ -138,6 +139,7 @@ class Rby1(Robot):
         self._max_qdot: np.ndarray | None = None
         self._max_qddot: np.ndarray | None = None
         self._is_connected: bool = False
+        self._timing_log: TimingLog | None = None
         self.cameras = make_cameras_from_configs(config.cameras)
         # Timestamp of the first send_action() call; the startup ramp begins
         # from that moment (None until the first command is sent).
@@ -467,6 +469,11 @@ class Rby1(Robot):
             self._is_connected = True
             self.configure()
             self._snapshot_profile()
+            if self._config.timing_log_dir is not None:
+                self._timing_log = TimingLog(
+                    self._robot, self._model.robot_joint_names, list(self.cameras), self._config.timing_log_dir
+                )
+                self._timing_log.start()
             logger.info(f"{self} connected.")
 
             # 8. Move to the ready pose before inference begins.
@@ -492,6 +499,10 @@ class Rby1(Robot):
                 fn()
             except Exception as exc:  # noqa: BLE001
                 logger.error(f"RB-Y1 disconnect: {step} failed: {exc}")
+
+        if self._timing_log is not None:
+            attempt("stop timing log", self._timing_log.stop)
+            self._timing_log = None
 
         if self._gripper is not None:
             attempt("gripper disconnect", self._gripper.disconnect)
@@ -742,7 +753,13 @@ class Rby1(Robot):
         if not self.is_connected:
             raise DeviceNotConnectedError(f"{self} is not connected.")
 
-        state = self._robot.get_state()
+        log = self._timing_log
+        if log is None:
+            state = self._robot.get_state()
+        else:
+            log_start_ns = time.perf_counter_ns()
+            state, log_state = log.read_state()
+            log_cameras: list[int] = []
         model = self._model
         obs: dict[str, Any] = {}
 
@@ -766,7 +783,11 @@ class Rby1(Robot):
         # Cameras.
         for cam_key, cam in self.cameras.items():
             obs[cam_key] = cam.async_read()
+            if log is not None:
+                log_cameras.append(frame_time_ns(cam, obs[cam_key]))
 
+        if log is not None:
+            log.observation(log_start_ns, log_state, log_cameras)
         return obs
 
     def _read_group(
