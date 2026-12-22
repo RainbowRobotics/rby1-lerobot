@@ -65,6 +65,7 @@ from .constants import (
     RIGHT_EE_NAMES,
     TORSO_EE_NAMES,
     TORSO_NAMES,
+    with_pos_suffix,
 )
 from .gripper import SIDES as GRIPPER_SIDES
 from .gripper import Rby1Gripper
@@ -832,6 +833,7 @@ class Rby1(Robot):
         except ImportError as e:
             raise ImportError("rby1_sdk is required.") from e
 
+        action = with_pos_suffix(action)
         try:
             sent = self._dispatch_action(rby, action)
         except RuntimeError as e:

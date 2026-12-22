@@ -14,8 +14,10 @@ Mobile base           SE2Velocity                            ``use_mobile_base=T
 Fields of a section that is not active are ignored.
 """
 
+import dataclasses
+import logging
 from dataclasses import dataclass, field
-from typing import List, Tuple
+from typing import Any, List, Tuple
 
 from lerobot.cameras import CameraConfig, Cv2Rotation  # noqa: F401  (used by the camera template)
 from lerobot.cameras.realsense.configuration_realsense import RealSenseCameraConfig  # noqa: F401
@@ -42,6 +44,13 @@ from .constants import (  # noqa: F401  (ready poses are re-exported for callers
     JointLimits,
     ready_pose_for_version,
 )
+
+logger = logging.getLogger(__name__)
+
+
+def _old_name(current: str) -> Any:
+    """Field that keeps an option's old name working: a given value moves to ``current``."""
+    return field(default=None, metadata={"renamed_to": current})
 
 
 def _default_cameras() -> dict[str, CameraConfig]:
@@ -325,10 +334,26 @@ class Rby1Config(RobotConfig):
     profile_mode: str = "check"
     profile_force: bool = False
 
+    # ════════════════════════════════════════════════════════════════════
+    # Old option names, so commands written for earlier plugins keep working
+    # ════════════════════════════════════════════════════════════════════
+    # A given value is moved to the current field (it wins over that field)
+    # and the old field is None again; robot profiles do not contain them.
+    use_impedance: bool | None = _old_name("use_joint_impedance")
+    torso_impedance: bool | None = _old_name("joint_impedance_torso_hold")
+    startup_ramp_duration: float | None = _old_name("joint_startup_ramp_duration")
+    startup_min_time: float | None = _old_name("joint_startup_min_time")
+
     # ------------------------------------------------------------------ #
 
     def __post_init__(self) -> None:
         super().__post_init__()
+        for f in dataclasses.fields(self):
+            current, value = f.metadata.get("renamed_to"), getattr(self, f.name)
+            if current is not None and value is not None:
+                logger.warning(f"--robot.{f.name} is now --robot.{current}; using {current}={value}.")
+                setattr(self, current, value)
+                setattr(self, f.name, None)
         if self.action_mode not in ("joint", "ee"):
             raise ValueError(
                 f'Rby1Config.action_mode must be "joint" or "ee", got "{self.action_mode}".'

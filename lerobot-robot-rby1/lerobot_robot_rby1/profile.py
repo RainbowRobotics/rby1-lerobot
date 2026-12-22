@@ -149,7 +149,11 @@ class Diff:
 def to_jsonable(value: Any) -> Any:
     """Convert dataclasses, enums, numpy and paths into plain JSON values."""
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
-        out = {f.name: to_jsonable(getattr(value, f.name)) for f in dataclasses.fields(value)}
+        out = {
+            f.name: to_jsonable(getattr(value, f.name))
+            for f in dataclasses.fields(value)
+            if "renamed_to" not in f.metadata  # old option names (see Rby1Config)
+        }
         type_name = getattr(value, "type", None)
         if isinstance(type_name, str):
             out["type"] = type_name

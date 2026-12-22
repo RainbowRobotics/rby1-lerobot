@@ -13,6 +13,7 @@ teleoperator action dict and this robot's ``action_features`` stay aligned.
 from __future__ import annotations
 
 import math
+from typing import Any
 
 import numpy as np
 
@@ -42,6 +43,21 @@ GRIPPER_NAMES: list[str] = ["right_gripper_0", "left_gripper_0"]
 # names above stay bare — they are the base for the ".pos", ".vel" and
 # ".torque" observation channels.
 POS_SUFFIX = ".pos"
+
+
+def with_pos_suffix(action: dict[str, Any]) -> dict[str, Any]:
+    """Accept bare joint / gripper keys (``right_arm_0``) as their ``.pos`` keys.
+
+    Plugins before 0.2 recorded datasets with the bare names; the values are the
+    same (rad, gripper 1 = open). If both spellings are present, ``.pos`` wins.
+    """
+    if _BARE_POS_NAMES.isdisjoint(action):
+        return action
+    renamed = {f"{k}{POS_SUFFIX}": v for k, v in action.items() if k in _BARE_POS_NAMES}
+    return {**renamed, **{k: v for k, v in action.items() if k not in _BARE_POS_NAMES}}
+
+
+_BARE_POS_NAMES = frozenset(TORSO_NAMES + RIGHT_ARM_NAMES + LEFT_ARM_NAMES + GRIPPER_NAMES)
 
 # Mobile-base velocity action keys (body frame), following the LeRobot
 # mobile-base convention (LeKiwi, the keyboard / gamepad base teleops):
