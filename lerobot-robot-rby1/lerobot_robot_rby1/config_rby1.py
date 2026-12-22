@@ -117,6 +117,10 @@ class Rby1Config(RobotConfig):
     # Set False to skip the ready pose motion (e.g. during unit tests or
     # when the robot is already in a safe position).
     move_to_ready_on_connect: bool = True
+    # True: a disabled arm (use_right_arm / use_left_arm = False) stays where it
+    # is during every ready pose motion; the torso, the head and the enabled
+    # arms move. False: both arms move to the ready pose.
+    ready_pose_enabled_arms_only: bool = False
 
     # lerobot-record: when an episode ends and the reset phase starts, open the
     # grippers, move to the ready pose once (the same blocking joint-position

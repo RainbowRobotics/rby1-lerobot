@@ -132,6 +132,7 @@ RECORDED_ONLY_FIELDS = frozenset(
         "address",
         "connect_timeout_sec",
         "move_to_ready_on_connect",
+        "ready_pose_enabled_arms_only",
         "ready_on_record_reset",
         "record_reset_gripper_wait",
         "model",
@@ -661,6 +662,7 @@ _NEW_FIELD_DEFAULTS: dict[str, Any] = {
     "theta_vel_unit": DEG_PER_S,  # formats 1 and 2 with a base: rad/s (see _upgrade_v2)
     "joint_impedance_torso_hold": False,
     "use_ft_sensor": False,
+    "ready_pose_enabled_arms_only": False,
     "ready_body_deg": None,
     "ready_head_deg": None,
     "unlimited_mode": None,

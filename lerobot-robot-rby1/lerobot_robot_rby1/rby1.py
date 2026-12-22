@@ -704,7 +704,7 @@ class Rby1(Robot):
                 raise RuntimeError("wait_for_control_ready timed out")
 
             target_body = (
-                self._ready_body if body_position is None
+                self._ready_body_target() if body_position is None
                 else np.asarray(body_position, dtype=np.float64)
             )
             target_head = (
@@ -733,6 +733,19 @@ class Rby1(Robot):
             # Callers (connect, scripts) must not carry on as if the robot were
             # at the ready pose.
             raise RuntimeError(f"RB-Y1 move_to_ready_pose failed: {exc}") from exc
+
+    def _ready_body_target(self) -> np.ndarray:
+        """The ready pose; with ``ready_pose_enabled_arms_only`` a disabled arm keeps its measured position."""
+        target = np.array(self._ready_body, dtype=np.float64)
+        if self._config.ready_pose_enabled_arms_only:
+            position = np.asarray(self._robot.get_state().position, dtype=np.float64)
+            right = len(TORSO_NAMES)
+            left = right + len(RIGHT_ARM_NAMES)
+            if not self._config.use_right_arm:
+                target[right:left] = position[self._model.right_arm_idx]
+            if not self._config.use_left_arm:
+                target[left:] = position[self._model.left_arm_idx]
+        return target
 
     # ------------------------------------------------------------------ #
     #  Calibration / configuration                                         #

@@ -369,6 +369,7 @@ records their values. The old policy-client commands are described in
 | `version` | `"auto"` | Robot version: `"1.0"`–`"1.3"`, or `"auto"` to detect |
 | `connect_timeout_sec` | `3.0` | Timeout of the model / version detection |
 | `move_to_ready_on_connect` | `True` | Move to the ready pose on `connect()` |
+| `ready_pose_enabled_arms_only` | `False` | A disabled arm (`use_<side>_arm=False`) stays where it is during ready pose motions; by default both arms move |
 | `ready_body_deg` / `ready_head_deg` | `None` | Ready pose in degrees: torso 6, right arm 7, left arm 7 / head 2. `None`: the pose of the robot's version |
 | `unlimited_mode` | `None` | Enable the control manager even with a joint outside its limits. `None`: in EE and whole-body mode only |
 

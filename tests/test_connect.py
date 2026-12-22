@@ -139,3 +139,22 @@ def test_power_on_with_the_control_manager_left_enabled(monkeypatch) -> None:
     with pytest.raises(RuntimeError, match="before power on"):
         robot.connect()
     assert "power_on" not in [name for name, *_ in rby.CALL_LOG]
+
+
+@pytest.mark.parametrize("enabled_only", [False, True])
+def test_ready_pose_of_a_disabled_arm(enabled_only) -> None:
+    """ready_pose_enabled_arms_only leaves the disabled arm where it is; the default moves both."""
+    robot = _robot(use_right_arm=False, use_right_gripper=False, move_to_ready_on_connect=False, cameras={},
+                   ready_pose_enabled_arms_only=enabled_only)
+    robot.connect()
+    try:
+        model = robot._model
+        robot._robot._q[model.right_arm_idx] = 0.3
+        robot._robot._q[model.left_arm_idx] = 0.3
+        robot.move_to_ready_pose()
+        q = robot._robot._q
+        assert np.allclose(q[model.torso_idx], robot._ready_body[:6])
+        assert np.allclose(q[model.left_arm_idx], robot._ready_body[13:])
+        assert np.allclose(q[model.right_arm_idx], 0.3 if enabled_only else robot._ready_body[6:13])
+    finally:
+        robot.disconnect()
