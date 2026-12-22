@@ -25,6 +25,7 @@ dependencies = [
   "lerobot_robot_rby1>=0.4.0",
   "pyzmq>=26.2.1",
   "msgpack>=1.0.7,<2.0.0",
+  "matplotlib",
   "numpy",
   "torch",
 ]
@@ -37,6 +38,7 @@ Issues = "https://github.com/RainbowRobotics/rby1-lerobot/issues"
 [project.scripts]
 rby1-robot-client = "lerobot_async_inference.robot_client:main"
 rby1-robot-client-demo = "lerobot_async_inference.robot_client_demo:main"
+rby1-robot-replay = "lerobot_async_inference.robot_replay:main"
 
 [tool.setuptools.packages.find]
 where = ["."]

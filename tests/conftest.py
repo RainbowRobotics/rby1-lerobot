@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import sys
+import threading
 from pathlib import Path
 
 FAKES_DIR = Path(__file__).parent / "fakes"
@@ -40,3 +41,44 @@ def connected_robot():
     robot.connect()
     yield robot
     robot.disconnect()
+
+
+@pytest.fixture
+def start_policy_server():
+    """Factory of Pi0.5 ZMQ servers that hold the robot: every chunk repeats the observed joints."""
+    import numpy as np
+    import zmq
+    from lerobot_async_inference.policy.pi05_zmq import MsgSerializer
+
+    class HoldServer(threading.Thread):
+        def __init__(self) -> None:
+            super().__init__(daemon=True)
+            self.socket = zmq.Context.instance().socket(zmq.REP)
+            self.port = self.socket.bind_to_random_port("tcp://127.0.0.1")
+            self.requests: list[dict] = []  # observations, in order
+            self.closing = threading.Event()
+
+        def run(self) -> None:
+            while not self.closing.is_set():
+                if not self.socket.poll(50):
+                    continue
+                request = MsgSerializer.from_bytes(self.socket.recv())
+                reply = {"status": "ok"}
+                if request["endpoint"] == "get_action":
+                    observation = request["data"]["observation"]
+                    self.requests.append(observation)
+                    reply = {"actions": np.tile(observation["observation/state"], (20, 1))}
+                self.socket.send(MsgSerializer.to_bytes(reply))
+            self.socket.close(0)
+
+    servers = []
+
+    def start() -> HoldServer:
+        servers.append(HoldServer())
+        servers[-1].start()
+        return servers[-1]
+
+    yield start
+    for server in servers:
+        server.closing.set()
+        server.join()

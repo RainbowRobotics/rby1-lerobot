@@ -20,6 +20,8 @@ import torch
 from lerobot.robots.config import RobotConfig
 
 SUPPORTED_BACKENDS = ["groot_zmq", "pi05_zmq"]
+# Old names; a Thor and a GPU Pi0.5 server speak the same protocol.
+BACKEND_ALIASES = {"pi05_thor": "pi05_zmq"}
 
 
 def crossfade(old: torch.Tensor, new: torch.Tensor, new_weight: float = 0.5) -> torch.Tensor:
@@ -69,12 +71,20 @@ class RobotClientConfig:
         default=0,
         metadata={"help": "With crossfade: overlap steps the new chunk takes to reach full weight (0 = all)"},
     )
+    debug_visualize_queue_size: bool = field(
+        default=False, metadata={"help": "Plot the action queue size over the run when the client stops"}
+    )
+    # Options of the 0.5.x / 0.6.x clients. They configured the gRPC policy server; a ZMQ server
+    # decides both itself, so they are accepted for old commands and not used.
+    actions_per_chunk: int | None = field(default=None, metadata={"help": "Not used (old commands)"})
+    policy_device: str | None = field(default=None, metadata={"help": "Not used (old commands)"})
 
     @property
     def environment_dt(self) -> float:
         return 1 / self.fps
 
     def __post_init__(self):
+        self.backend = BACKEND_ALIASES.get(self.backend, self.backend)
         if self.backend not in SUPPORTED_BACKENDS:
             raise ValueError(f"backend must be one of {SUPPORTED_BACKENDS}, got {self.backend!r}")
         if not self.server_address:

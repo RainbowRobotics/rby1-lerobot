@@ -26,6 +26,21 @@ from lerobot.utils.utils import init_logging
 RawObservation = dict[str, Any]
 
 
+def visualize_action_queue_size(action_queue_size: list[int]) -> None:
+    if not action_queue_size:
+        return
+    import matplotlib.pyplot as plt
+
+    _, ax = plt.subplots()
+    ax.set_title("Action Queue Size Over Time")
+    ax.set_xlabel("Environment steps")
+    ax.set_ylabel("Action Queue Size")
+    ax.set_ylim(0, max(action_queue_size) * 1.1)
+    ax.grid(True, alpha=0.3)
+    ax.plot(range(len(action_queue_size)), action_queue_size)
+    plt.show()
+
+
 def get_logger(name: str, log_to_file: bool = True) -> logging.Logger:
     """Logger that also writes logs/<name>_<time>.log in the working directory."""
     log_file = None

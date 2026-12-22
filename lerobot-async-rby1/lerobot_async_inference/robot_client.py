@@ -32,7 +32,13 @@ from lerobot.robots import make_robot_from_config
 from lerobot.utils.import_utils import register_third_party_plugins
 
 from .configs import RobotClientConfig, crossfade
-from .helpers import RawObservation, TimedAction, TimedObservation, get_logger
+from .helpers import (
+    RawObservation,
+    TimedAction,
+    TimedObservation,
+    get_logger,
+    visualize_action_queue_size,
+)
 from .policy.groot_zmq import (
     GR00TZMQClient,
     build_groot_n16_observation,
@@ -93,6 +99,7 @@ class RobotClient:
         self._chunk_size_threshold = config.chunk_size_threshold
 
         self.action_queue = Queue()
+        self.action_queue_size: list[int] = []  # filled with --debug_visualize_queue_size
         self.remote_observation_queue = Queue(maxsize=1)
         self.action_queue_lock = threading.Lock()
         self.start_barrier = threading.Barrier(2)
@@ -199,6 +206,8 @@ class RobotClient:
 
     def control_loop_action(self) -> dict[str, Any] | None:
         with self.action_queue_lock:
+            if self.config.debug_visualize_queue_size:
+                self.action_queue_size.append(self.action_queue.qsize())
             try:
                 timed_action = self.action_queue.get_nowait()
             except Empty:
@@ -342,6 +351,8 @@ def async_client(cfg: RobotClientConfig):
             client.stop()
             action_receiver_thread.join(timeout=1.0)
             client.logger.info("Client stopped")
+            if cfg.debug_visualize_queue_size:
+                visualize_action_queue_size(client.action_queue_size)
 
 
 def main() -> None:
