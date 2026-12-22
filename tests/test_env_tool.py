@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.metadata
 import importlib.util
 import json
 import re
@@ -24,6 +25,33 @@ def test_requirements() -> None:
     assert [args[i + 1] for i, a in enumerate(args) if a == "-e"] == [str(ROOT / p) for p in tool.PACKAGES]
     assert re.fullmatch(r"lerobot_teleoperator_spacemouse4rby1 @ git\+https://\S+@[0-9a-f]{40}#subdirectory=\S+", args[-1])
     assert not [a for a in tool.requirements([], "x86_64", (3, 12)) if a.endswith(".whl") or "git+" in a]
+    assert "torch>=2.10" in args
+
+
+def test_doctor_names_a_command_that_does_not_start(tmp_path, monkeypatch, capfd) -> None:
+    # Like lerobot 0.7.1 with torch 2.7: the import fails once, and passes when tried again in the same process.
+    scripts = tmp_path / "lerobot" / "scripts"
+    scripts.mkdir(parents=True)
+    (tmp_path / "lerobot" / "policy.py").write_text("raise RuntimeError('Unexpected optimization option x')\n")
+    for command in tool.COMMANDS:
+        broken = command in ("lerobot-record", "lerobot-rollout")
+        (scripts / f"{command.replace('-', '_')}.py").write_text("import lerobot.policy\n" if broken else "")
+    for package in (tmp_path / "lerobot", scripts):
+        (package / "__init__.py").write_text("")
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    report = tool.Report()
+    tool.check_commands(report)
+    assert report.failed
+    assert capfd.readouterr().out.splitlines() == [
+        "  FAIL  lerobot-record does not start: RuntimeError: Unexpected optimization option x",
+        "  FAIL  lerobot-rollout does not start: RuntimeError: Unexpected optimization option x",
+        "  ok    lerobot-teleoperate, lerobot-replay can be started",
+    ]
+
+
+def test_every_command_of_the_check_exists() -> None:
+    scripts = {e.name for e in importlib.metadata.entry_points(group="console_scripts")}
+    assert set(tool.COMMANDS) <= scripts
 
 
 def test_every_package_of_the_repository_is_installed() -> None:

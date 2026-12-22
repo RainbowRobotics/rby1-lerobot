@@ -2,7 +2,7 @@
 
 Used through the Makefile (``make install``, ``make doctor``); standard library only, so that
 it runs before anything is installed. An installed package is kept when it satisfies the
-requirements, so a working torch, for example, is not replaced.
+requirements, so a torch that is new enough, for example, is not replaced.
 """
 
 from __future__ import annotations
@@ -32,6 +32,7 @@ PACKAGES = (
     "lerobot-client-zmq",
     "lerobot-rby1-legacy",
 )
+COMMANDS = ("lerobot-teleoperate", "lerobot-record", "lerobot-replay", "lerobot-rollout")
 PYTHONS = ((3, 12), (3, 13))
 CPU_TORCH = "https://download.pytorch.org/whl/cpu"
 BACKUPS = Path("~/.cache/rby1_lerobot").expanduser()
@@ -69,6 +70,9 @@ def requirements(chosen: list[str], machine: str, python: tuple[int, int]) -> li
         f"lerobot[core_scripts,remote]=={lerobot_version()}",
         # lerobot also accepts 4.8, which does not work with huggingface-hub 2.
         "datasets>=5.2",
+        # lerobot 0.7.1 says 2.7, but lerobot-record and lerobot-rollout stop at import before 2.10:
+        # its policies use a torch.compile option that is new there.
+        "torch>=2.10",
     ]
     if machine != "aarch64":
         args.append("pyrealsense2>=2.55.1.6486,<2.57")
@@ -171,7 +175,7 @@ def install(chosen: list[str], dry_run: bool, force: bool) -> int:
     args = requirements(chosen, machine, sys.version_info[:2])
     env = dict(os.environ)
     if uses_cpu_torch(machine):
-        # "+cpu" builds sort above the plain ones; an installed torch that fits is kept.
+        # "+cpu" builds sort above the plain ones; an installed torch that is new enough is kept.
         env["UV_TORCH_BACKEND"] = "cpu"
         env["PIP_EXTRA_INDEX_URL"] = f"{env.get('PIP_EXTRA_INDEX_URL', '')} {CPU_TORCH}".strip()
     if not dry_run:
@@ -268,9 +272,31 @@ def doctor() -> int:
     except Exception as e:  # noqa: BLE001 - whatever breaks here breaks the commands
         report.fail(f"loading the plugins: {type(e).__name__}: {e}")
     else:
+        check_commands(report)
         check_robot_settings(report)
     print("Something does not fit (FAIL above)." if report.failed else "Ready.")
     return int(report.failed)
+
+
+def check_commands(report: Report) -> None:
+    """Import what the commands run: an installed package can still be one that they cannot use.
+
+    Each in a process of its own: after a failed import, a second one in the same process can pass.
+    """
+    modules = {command: f"lerobot.scripts.{command.replace('-', '_')}" for command in COMMANDS}
+    started = {
+        command: subprocess.Popen([sys.executable, "-c", f"import {module}"], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        for command, module in modules.items()
+    }
+    good = []
+    for command, process in started.items():
+        errors = process.communicate()[1].strip().splitlines()
+        if process.returncode:
+            report.fail(f"{command} does not start: {errors[-1][:150] if errors else f'exit code {process.returncode}'}")
+        else:
+            good.append(command)
+    if good:
+        report.ok(f"{', '.join(good)} can be started")
 
 
 def check_robot_settings(report: Report) -> None:

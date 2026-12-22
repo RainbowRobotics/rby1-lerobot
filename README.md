@@ -63,8 +63,10 @@ make install WITH=spacemouse  # also the SpaceMouse plugin
 Run it again after a `git pull`. It works the same on a PC and on the robot's UPC, also on top
 of an environment with an older version of the plugins:
 
-- An installed package that satisfies the requirements stays as it is, e.g. torch. Without an
-  NVIDIA GPU, and on the UPC, a missing torch is installed as the CPU build.
+- An installed package that satisfies the requirements stays as it is, e.g. torch 2.10 or newer.
+  Without an NVIDIA GPU, and on the UPC, a missing or older torch is replaced by the CPU build.
+  (LeRobot 0.7.1 itself accepts torch 2.7, but its `lerobot-record` and `lerobot-rollout` do not
+  start before 2.10.)
 - The packages of before are saved in `~/.cache/rby1_lerobot/`; the first line of the output has the
   command that installs them again.
 - `make install DRY_RUN=1` only shows what would change.
@@ -80,7 +82,7 @@ source ~/venvs/rby1-trial/bin/activate && make install
 ```
 
 `make doctor` shows what is installed: versions, whether the packages come from this copy of the
-repository, broken requirements, leftovers of deleted copies, and the
+repository, broken requirements, leftovers of deleted copies, whether the commands start, and the
 [`robot.yaml`](#settings-of-one-robot-robotyaml) of this computer.
 
 The SpaceMouse plugin is developed in
