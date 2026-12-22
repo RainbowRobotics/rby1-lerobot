@@ -10,7 +10,7 @@
 - **Linux**: Tested on Ubuntu 22.04 (x86-64 and ARM64).
 - **Python 3.12+** and **LeRobot 0.7.1** (see [Compatibility](#compatibility)).
 - **Ethernet connection to RPC**: Ethernet connection to the RPC at `192.168.30.1` (or desired IP).
-- **Teleoperation device**: Leader arm connection via 4-Pin MOCO cable to the RB-Y1 UPC(VR-based teleoperation is not currently supported; this feature is coming soon).
+- **Teleoperation device**: Leader arm connected to the RB-Y1 UPC via a 4-pin MOCO cable, or a Meta Quest headset ([whole-body VR](#whole-body-vr-teleoperation-meta-quest-body--hand-tracking)).
 
 ## ⚠️Safety Guide
 
@@ -49,13 +49,39 @@ by Rainbow Robotics. Key points:
 
 ## Install LeRobot 🤗
 
-Follow the [LeRobot Installation Guide](https://huggingface.co/docs/lerobot/installation)
-(Python 3.12 environment), then install the RB-Y1 SDK and plugins.
+In a Python 3.12 environment of its own
+([LeRobot Installation Guide](https://huggingface.co/docs/lerobot/installation), up to `conda activate`):
 
-After completing the LeRobot installation, activate the `lerobot` conda environment:
 ```bash
 conda activate lerobot
+git clone https://github.com/rainbowrobotics/rby1-lerobot.git
+cd rby1-lerobot
+make install                  # LeRobot 0.7.1, the RB-Y1 SDK, all packages of this repository, pyrealsense2
+make install WITH=spacemouse  # also the SpaceMouse plugin
 ```
+
+Run it again after a `git pull`. It works the same on a PC and on the robot's UPC, also on top
+of an environment with an older version of the plugins:
+
+- An installed package that satisfies the requirements stays as it is, e.g. torch. Without an
+  NVIDIA GPU, and on the UPC, a missing torch is installed as the CPU build.
+- The packages of before are saved in `~/.cache/rby1_lerobot/`; the first line of the output has the
+  command that installs them again.
+- `make install DRY_RUN=1` only shows what would change.
+- It stops when programs are running with this environment, e.g. a robot client
+  (`FORCE=1` installs anyway).
+
+`make doctor` shows what is installed: versions, whether the packages come from this copy of the
+repository, broken requirements, leftovers of deleted copies, and the
+[`robot.yaml`](#settings-of-one-robot-robotyaml) of this computer.
+
+The SpaceMouse plugin is developed in
+[its own repository](https://github.com/JeonSangMin-sw2/rby1_3d_mouse_teleop). `components.toml` names the
+commit that was tested with this version. `make bump-spacemouse REF=<commit or tag>` changes it,
+and `make dev-spacemouse` installs an editable copy in `third_party/`.
+
+<details>
+<summary>Step by step, without make</summary>
 
 ```bash
 # 0. Install the LeRobot CLI dependencies
@@ -86,6 +112,8 @@ cd rby1-lerobot
 # 4. Install the RB-Y1 robot, teleoperator plugins and dependencies
 pip install -e lerobot-robot-rby1
 pip install -e lerobot-teleoperator-rby1
+#    Robot clients for policy servers (optional)
+pip install -e lerobot-async-rby1 -e lerobot-client-zmq -e lerobot-rby1-legacy
 
 # 5. (only for Intel RealSense cameras) Install pyrealsense2
 #    x86-64:
@@ -94,6 +122,8 @@ pip install 'lerobot[intelrealsense]==0.7.1'
 #    support ARM64, so a pre-built wheel (ARM64, Python 3.12) is included here.
 pip install pyrealsense2-2.56.5-cp312-cp312-linux_aarch64.whl
 ```
+
+</details>
 
 The leader arm needs the SDK's URDF of the attached leader arm. There are two:
 `leader_arm` (original wrist) and `leader_arm_ypr` (YPR wrist, shipped with every v1.3
@@ -343,7 +373,8 @@ comments are in [`config_rby1.py`](lerobot-robot-rby1/lerobot_robot_rby1/config_
 Cameras, ready pose and gains that belong to one robot go into
 `~/.config/rby1_lerobot/robot.yaml` on its computer, not into the code. They become the
 defaults of every command there; an option on the command line always wins. The keys are the
-option names, and `RBY1_ROBOT_CONFIG=<file>` selects another file.
+option names, and `RBY1_ROBOT_CONFIG=<file>` selects another file. A robot type built on `rby1`,
+like `rby1_ft` of the SpaceMouse plugin, keeps its own value of an option that it redefines.
 
 ```yaml
 robot:
@@ -880,6 +911,7 @@ LeRobot commands that do not apply to RB-Y1:
 | [`lerobot-async-rby1/`](lerobot-async-rby1) | Robot client for Pi0.5 (openpi) and GR00T policy servers over ZMQ |
 | [`lerobot-client-zmq/`](lerobot-client-zmq) | Robot client for the same servers with the state / action layout of a dataset, also whole-body |
 | [`lerobot-rby1-legacy/`](lerobot-rby1-legacy) | Optional: runs `python -m lerobot.async_inference...` commands with that client |
+| [`Makefile`](Makefile), [`tools/`](tools), [`components.toml`](components.toml) | `make install`, `make doctor`, and the pinned plugins of other repositories |
 | [`tests/`](tests) | Hardware-free tests using a fake `rby1_sdk` |
 
 ## Resources

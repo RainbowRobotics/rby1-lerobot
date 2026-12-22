@@ -23,4 +23,7 @@ change there breaks existing datasets and checkpoints; regenerate it with
 12/2026 sent for one session. The old client commands must still send the same
 (`test_robot_defaults.py`); `field_motion.py` tells how the file was written.
 
+`components/` tests the plugins pinned in `components.toml` (skipped when they are not installed;
+`make install WITH=<name>` installs them).
+
 When the plugin starts calling a new `rby1_sdk` API, add it to the fake.

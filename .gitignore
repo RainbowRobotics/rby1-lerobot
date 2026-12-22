@@ -19,3 +19,6 @@ env/
 *.swp
 
 logs/
+
+# Editable copies of `make dev-<component>`
+third_party/

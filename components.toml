@@ -1,0 +1,9 @@
+# Plugins that are developed in their own repositories. `make install WITH=<name>` installs
+# the commit named here, which was tested with this repository; newer commits over there
+# reach a robot only after `ref` is raised (`make bump-<name> REF=<commit or tag>`).
+
+[spacemouse]
+dist = "lerobot_teleoperator_spacemouse4rby1"
+repo = "https://github.com/JeonSangMin-sw2/rby1_3d_mouse_teleop"
+ref = "3d6f4129719dcb88861da92b2dec33a0aad7a206"
+subdir = "lerobot_teleoperator_spacemouse4rby1"
