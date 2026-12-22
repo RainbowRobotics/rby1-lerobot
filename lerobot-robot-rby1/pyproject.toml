@@ -32,8 +32,13 @@ Homepage = "https://github.com/RainbowRobotics/rby1-lerobot"
 Repository = "https://github.com/RainbowRobotics/rby1-lerobot"
 Issues = "https://github.com/RainbowRobotics/rby1-lerobot/issues"
 
+[project.optional-dependencies]
+# rby1-zmq-rollout: policy served over ZMQ (msgpack REQ/REP).
+zmq = ["pyzmq", "msgpack"]
+
 [project.scripts]
 rby1-profile = "lerobot_robot_rby1.profile_cli:main"
+rby1-zmq-rollout = "lerobot_robot_rby1.zmq_rollout:main"
 
 [tool.rby1-lerobot]
 # LeRobot releases CI tests the plugins against. The lowest must equal the lower

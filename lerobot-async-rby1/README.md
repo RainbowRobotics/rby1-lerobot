@@ -24,6 +24,7 @@ rby1-robot-client-demo \
 | `rby1-robot-client-demo` | Pi0.5 client with keys; waits for and reconnects to the server |
 | `rby1-robot-client` | Plain client, `--backend=pi05_zmq` (default) or `--backend=groot_zmq` |
 | `rby1-robot-replay` | Sends the actions of a JSON lines file, without a server (`--actions_file=...`) |
+| `rby1-act-policy-server` | Inference machine: serves a LeRobot ACT policy to `rby1-zmq-rollout` ([usage](../README.md#whole-body--ee-policies-over-zmq)) |
 
 Keys of `rby1-robot-client-demo`:
 

@@ -594,6 +594,55 @@ Notes:
   (`python -m lerobot.async_inference.robot_client_demo ...`) keep working with
   [`lerobot-rby1-legacy/`](lerobot-rby1-legacy) installed.
 
+### Whole-body / EE policies over ZMQ
+
+`lerobot-rollout` cannot drive `action_mode="wholebody"` or `"ee"` (see
+[Rollout](#rollout)). For those modes `rby1-zmq-rollout` talks to a chunk policy
+server directly and passes every action key to `send_action`:
+
+```bash
+pip install -e 'lerobot-robot-rby1[zmq]'     # pyzmq + msgpack; registers rby1-zmq-rollout
+rby1-zmq-rollout \
+  --robot.type=rby1 --robot.address=192.168.30.1:50051 \
+  --robot.action_mode=wholebody \
+  --robot.use_torso=true --robot.use_head=true --robot.use_mobile_base=true \
+  --server=<inference-host>:5555
+#   same --robot.* options as the recording (ready pose, gripper_max_open, base limits,
+#   theta_vel_unit, ...)
+```
+
+The server speaks the openpi ZMQ protocol (msgpack over REQ/REP): `ping`, `reset`
+and `get_action`, which takes `{"observation": {"observation.state": float32 (S,),
+"observation.images.<camera>": uint8 (H, W, 3), "task": str}}` and returns
+`{"actions": float32 (chunk, action_dim)}`. State and action vectors use the
+robot's feature order, i.e. the order `lerobot-record` stores them in.
+`rby1-act-policy-server --policy-path <policy>` (in
+[`lerobot-async-rby1/`](lerobot-async-rby1)) serves a LeRobot ACT policy this way.
+
+- The client first reaches the server, then connects the robot, reads one chunk
+  while the robot stands still and waits for Enter. It stops there when the action
+  dimension does not match the robot config, or when the first torso / hand target
+  is more than `--max_start_jump_m` (0.2 m) from the measured pose.
+- `--dry_run=true` does all of that and keeps querying the server, but sends no
+  action.
+- Inference runs off the control loop: the current chunk keeps executing while the
+  server computes. A new chunk is requested every `--actions_per_chunk` (30)
+  executed actions; the actions that became stale in the meantime are skipped. When
+  the server stops answering, the robot holds its pose and the base stops (`hold()`).
+- `--chunk_merge` decides what is executed while two chunks overlap:
+  - `blend` (default): cross-fade from the old chunk to the new one over
+    `--blend_steps` (10) ticks.
+  - `ensemble`: ACT-style temporal ensembling, the weighted mean of every chunk
+    that predicts the current tick; the k-th oldest weighs
+    `exp(-ensemble_coeff * k)` (`--ensemble_coeff`, 0.01). Use it with
+    `--actions_per_chunk=1`, which asks for a new chunk as soon as the last answer
+    is in. A chunk's weight also ramps in and out over `--blend_steps`
+    (`0`: the plain ACT weights).
+  - `latest`: switch to the new chunk at once.
+
+  End-effector rotation vectors are averaged as rotations, not component-wise.
+- `--fps` must be the dataset fps (30).
+
 ## Keeping robots consistent (robot profile)
 
 A policy behaves the same only if the robot that runs it is configured like
