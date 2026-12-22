@@ -44,6 +44,7 @@ WHOLEBODY_ROLLOUT = (
     f"python -m lerobot_client_zmq.rollout {WHOLEBODY} --meta_path=examples/bobbin_info.json --server_address=S:5566 "
     "--aggregate_fn_name=weighted_average"
 )
+RECORD = f"lerobot-record {ARM} --dataset.repo_id=user/test"
 COMMANDS = [
     f"{CLIENT} --backend=pi05_zmq --server_address=S --task=T --policy_device=cuda --actions_per_chunk=40 "
     "--chunk_size_threshold=0.7 --debug_visualize_queue_size=True --robot.type=rby1 --fps=30",
@@ -108,6 +109,34 @@ def test_command_is_accepted(command) -> None:
     words = shlex.split(command)
     first = next(i for i, word in enumerate(words) if word.startswith("--"))
     draccus.parse(_config_class(command), args=words[first:])
+
+
+@pytest.mark.parametrize(
+    ("command", "option"),
+    [
+        (f"{CLIENT} --robot.type=rby1", "task"),
+        (f"{DEMO} --robot.type=rby1", "task"),
+        (WHOLEBODY_ROLLOUT, "task"),
+        (RECORD, "dataset.single_task"),
+    ],
+    ids=["client", "demo", "client-zmq", "record"],
+)
+def test_task_with_a_colon_is_read_as_before(command, option) -> None:
+    """Models were trained on this form: lerobot-record stored it, and the clients send the same.
+
+    Changing it here would give those models a sentence they have not seen.
+    """
+
+    def read(value: str) -> str:
+        words = shlex.split(command)
+        first = next(i for i, word in enumerate(words) if word.startswith("--"))
+        config = draccus.parse(_config_class(command), args=[*words[first:], f"--{option}={value}"])
+        for name in option.split("."):
+            config = getattr(config, name)
+        return config
+
+    assert read("Sort by color: red right. Then stop.") == "{'Sort by color': 'red right. Then stop.'}"
+    assert read('"Sort by color: red right. Then stop."') == "Sort by color: red right. Then stop."
 
 
 def test_old_module_names_are_the_current_modules() -> None:

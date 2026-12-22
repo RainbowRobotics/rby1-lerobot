@@ -646,6 +646,12 @@ on robots, `rby1-zmq-rollout` has only run with a fake robot so far.
 | `python -m lerobot_client_zmq.rollout` ([`lerobot-client-zmq/`](lerobot-client-zmq)) | Pi0.5, GR00T N1.6 | the same 16 values, or any layout from a dataset's `meta/info.json` (Pi0.5), also whole-body | `s` ready pose, `f` resume |
 | `rby1-zmq-rollout` ([below](#whole-body--ee-policies-over-zmq)) | ACT (`rby1-act-policy-server`), any server with its observation keys | every mode, in the robot's feature order | — |
 
+**Task sentences with a colon.** LeRobot's option parser reads `--task="Sort by color: red right"` as a
+mapping, so the policy server gets `{'Sort by color': 'red right'}`. `lerobot-record --dataset.single_task=...`
+stores the same form, so a model trained on such a dataset needs it: type the sentence as it was typed when
+recording. The dataset's `meta/tasks.parquet` shows which form it has. To send a sentence with a colon unchanged,
+put quotes inside the quotes: `--task='"Sort by color: red right"'`.
+
 ### Whole-body / EE policies over ZMQ
 
 `lerobot-rollout` cannot drive `action_mode="wholebody"` or `"ee"` (see
