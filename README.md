@@ -71,6 +71,14 @@ of an environment with an older version of the plugins:
 - It stops when programs are running with this environment, e.g. a robot client
   (`FORCE=1` installs anyway).
 
+To try a version next to an environment that others use, put a small one on top of it. It only
+holds what differs, and the environment below does not change:
+
+```bash
+~/miniforge3/envs/lerobot/bin/python -m venv --system-site-packages ~/venvs/rby1-trial
+source ~/venvs/rby1-trial/bin/activate && make install
+```
+
 `make doctor` shows what is installed: versions, whether the packages come from this copy of the
 repository, broken requirements, leftovers of deleted copies, and the
 [`robot.yaml`](#settings-of-one-robot-robotyaml) of this computer.
