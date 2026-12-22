@@ -1,0 +1,115 @@
+{
+  "fps": 30,
+  "features": {
+    "observation.state": {
+      "dtype": "float32",
+      "names": [
+        "torso_0.pos",
+        "torso_1.pos",
+        "torso_2.pos",
+        "torso_3.pos",
+        "torso_4.pos",
+        "torso_5.pos",
+        "right_arm_0.pos",
+        "right_arm_1.pos",
+        "right_arm_2.pos",
+        "right_arm_3.pos",
+        "right_arm_4.pos",
+        "right_arm_5.pos",
+        "right_arm_6.pos",
+        "left_arm_0.pos",
+        "left_arm_1.pos",
+        "left_arm_2.pos",
+        "left_arm_3.pos",
+        "left_arm_4.pos",
+        "left_arm_5.pos",
+        "left_arm_6.pos",
+        "head_0.pos",
+        "head_1.pos",
+        "right_gripper_0.pos",
+        "left_gripper_0.pos"
+      ],
+      "shape": [
+        24
+      ]
+    },
+    "action": {
+      "dtype": "float32",
+      "names": [
+        "torso_ee.x",
+        "torso_ee.y",
+        "torso_ee.z",
+        "torso_ee.wx",
+        "torso_ee.wy",
+        "torso_ee.wz",
+        "right_ee.x",
+        "right_ee.y",
+        "right_ee.z",
+        "right_ee.wx",
+        "right_ee.wy",
+        "right_ee.wz",
+        "left_ee.x",
+        "left_ee.y",
+        "left_ee.z",
+        "left_ee.wx",
+        "left_ee.wy",
+        "left_ee.wz",
+        "right_arm_0.null",
+        "right_arm_1.null",
+        "right_arm_2.null",
+        "left_arm_0.null",
+        "left_arm_1.null",
+        "left_arm_2.null",
+        "head_0.pos",
+        "head_1.pos",
+        "right_gripper_0.pos",
+        "left_gripper_0.pos",
+        "x.vel",
+        "y.vel",
+        "theta.vel"
+      ],
+      "shape": [
+        31
+      ]
+    },
+    "observation.images.front": {
+      "dtype": "video",
+      "shape": [
+        480,
+        640,
+        3
+      ],
+      "names": [
+        "height",
+        "width",
+        "channels"
+      ]
+    },
+    "observation.images.left": {
+      "dtype": "video",
+      "shape": [
+        640,
+        480,
+        3
+      ],
+      "names": [
+        "height",
+        "width",
+        "channels"
+      ]
+    },
+    "observation.images.right": {
+      "dtype": "video",
+      "shape": [
+        640,
+        480,
+        3
+      ],
+      "names": [
+        "height",
+        "width",
+        "channels"
+      ]
+    }
+  }
+}
