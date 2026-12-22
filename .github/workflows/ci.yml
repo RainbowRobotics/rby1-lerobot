@@ -86,6 +86,7 @@ jobs:
           uv pip install --no-sources "$SPEC" pytest
           wanted=$(uv pip show lerobot | sed -n 's/^Version: //p')
           uv pip install -e lerobot-robot-rby1 -e lerobot-teleoperator-rby1 \
+            -e lerobot-async-rby1 -e lerobot-rby1-legacy \
             -e tests/fakes/lerobot-camera-fakecam
           # The plugins' lerobot requirement must not swap the leg's lerobot (e.g.
           # upstream main past the pinned range): then widen the requirement first.

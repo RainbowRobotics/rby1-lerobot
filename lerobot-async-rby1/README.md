@@ -23,6 +23,7 @@ rby1-robot-client-demo \
 |---------|-------------|
 | `rby1-robot-client-demo` | Pi0.5 client with keys; waits for and reconnects to the server |
 | `rby1-robot-client` | Plain client, `--backend=pi05_zmq` (default) or `--backend=groot_zmq` |
+| `rby1-robot-replay` | Sends the actions of a JSON lines file, without a server (`--actions_file=...`) |
 
 Keys of `rby1-robot-client-demo`:
 
@@ -30,6 +31,9 @@ Keys of `rby1-robot-client-demo`:
 |-----|--------|
 | `s` | Pause, drop queued actions, open the grippers, move to the ready pose |
 | `f` | Resume with a fresh observation |
+| `a` / `b` | Use the instruction of `--task` / `--task_mirrored` from the next request on |
+| `w` | Turn the left wrist by `--wrist_nudge_deg` (default 30, clockwise) while the policy keeps running |
+| `r` | Switch the debug recording on / off |
 
 | Option | Default | Description |
 |--------|---------|-------------|
@@ -39,6 +43,26 @@ Keys of `rby1-robot-client-demo`:
 | `--torso_impedance` (demo) | `false` | Hold the torso with joint impedance (`--robot.joint_impedance_torso_hold`) |
 | `--ready_pose_min_time` (demo) | robot default | Duration (s) of the ready-pose motion on `s` |
 | `--pause_gripper_open` (demo) | `1.0` | Gripper opening on `s` (1.0 = fully open) |
+| `--task_mirrored` (demo) | none | Second instruction, for key `b` |
+| `--debug_record` (demo) | `false` | Record from the start (see below) |
+| `--extra_latency_ms` (demo) | `0` | Hold every server reply this long before it is used, for latency tests |
+| `--debug_visualize_queue_size` | `false` | Plot the action queue size when the client stops |
+
+Commands written for `python -m lerobot.async_inference...` (lerobot 0.5.x / 0.6.x) run this
+client when [`lerobot-rby1-legacy`](../lerobot-rby1-legacy) is installed.
+
+## Debug recording
+
+With `--debug_record=true`, or after `r`, the demo client writes what it sent to the server,
+what came back, what it commanded and the robot state (100 Hz) to
+`~/infer_records/<YYYYmmdd_HHMMSS>/` (`--debug_record_dir`). The images stop below 2 GB of
+free disk space (`--debug_record_min_free_gb`) and the recording below half of that.
+
+```bash
+python -m lerobot_async_inference.inspect_infer_record ~/infer_records/<session> [--video]
+```
+
+writes `summary.md` and plots into the session folder.
 
 ## Robot and server
 

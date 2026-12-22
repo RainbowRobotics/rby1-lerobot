@@ -388,7 +388,8 @@ measured positions (those are in the observation).
 > Datasets recorded before the `.pos` suffix was introduced use bare keys
 > (`right_arm_0`). Feature names must match to append episodes, so **start a new
 > dataset** rather than continuing an old one. Inference with a checkpoint trained
-> on an older dataset still works — the key order is unchanged.
+> on an older dataset still works — the key order is unchanged. `send_action` accepts
+> both spellings.
 
 ## Rollout
 
@@ -456,6 +457,9 @@ Notes:
   instead. `--inference.encoding=jpeg` reduces camera bandwidth over Wi-Fi.
 - Only LeRobot-native policies can be served. For NVIDIA GR00T and openpi (Pi0.5)
   policy servers, use the ZMQ client in [`lerobot-async-rby1/`](lerobot-async-rby1).
+- Commands written for the 0.5.x / 0.6.x client
+  (`python -m lerobot.async_inference.robot_client_demo ...`) keep working with
+  [`lerobot-rby1-legacy/`](lerobot-rby1-legacy) installed.
 
 ## Keeping robots consistent (robot profile)
 
@@ -569,7 +573,9 @@ history (`git show v0.2.0:lerobot-async-rby1/`).
 Breaking changes in 0.3.1 (compared with the withdrawn 0.3.0):
 
 - **`Rby1Config` fields renamed** so the name says which controller a field belongs to.
-  Update `--robot.<field>` arguments and config files:
+  Update `--robot.<field>` arguments and config files. `use_impedance`, `torso_impedance`
+  (now `joint_impedance_torso_hold`), `startup_ramp_duration` and `startup_min_time` are still
+  accepted under their old names, with a warning:
 
   | 0.3.0 | 0.3.1 |
   |-------|-------|
@@ -678,6 +684,7 @@ LeRobot commands that do not apply to RB-Y1:
 | [`lerobot-robot-rby1/`](lerobot-robot-rby1) | RB-Y1 follower robot plugin (`--robot.type=rby1`) |
 | [`lerobot-teleoperator-rby1/`](lerobot-teleoperator-rby1) | RB-Y1 teleoperator plugins (`--teleop.type=rby1_leader_arm`, `--teleop.type=rby1_vr`) |
 | [`lerobot-async-rby1/`](lerobot-async-rby1) | Robot client for Pi0.5 (openpi) and GR00T policy servers over ZMQ |
+| [`lerobot-rby1-legacy/`](lerobot-rby1-legacy) | Optional: runs `python -m lerobot.async_inference...` commands with that client |
 | [`tests/`](tests) | Hardware-free tests using a fake `rby1_sdk` |
 
 ## Resources
