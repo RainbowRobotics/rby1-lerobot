@@ -10,7 +10,7 @@
 - **Linux**: Tested on Ubuntu 22.04 (x86-64 and ARM64).
 - **Python 3.12+** and **LeRobot 0.7.0** (see [Compatibility](#compatibility)).
 - **Ethernet connection to RPC**: Ethernet connection to the RPC at `192.168.30.1` (or desired IP).
-- **Teleoperation device**: Leader arm connection via 4-Pin MOCO cable to the RB-Y1 UPC(VR-based teleoperation is not currently supported; this feature is coming soon).
+- **Teleoperation device**: Leader arm connection via 4-Pin MOCO cable to the RB-Y1 UPC.
 
 ## ⚠️Safety Guide
 
