@@ -291,6 +291,7 @@ comments are in [`config_rby1.py`](lerobot-robot-rby1/lerobot_robot_rby1/config_
 | `joint_impedance_arm_torque_limit` | `[30, 30, 25, 18, 8, 8, 4]` | Arm torque limit (Nm) of the impedance torque (gravity compensation comes on top): the most a joint pushes back when held away from its target. The arm is stiff, its compliance comes from this limit |
 | `joint_impedance_torso_stiffness` | `[400]*6` | Torso stiffness (Nm/rad), with `use_torso` |
 | `joint_impedance_torso_torque_limit` | `[270, 270, 270, 120, 120, 120]` | Torso torque limit (Nm): the URDF effort limits |
+| `joint_impedance_torso_hold` | `False` | Joint mode without `use_torso`: hold the torso with JointImpedance (torso gains above) where it is at the first action after connect / ready pose |
 | `joint_impedance_damping_ratio` | `1.0` | Damping ratio ζ (1.0 = critical, < 1 overshoots) |
 | `joint_impedance_wrist_velocity_limit_scale` | `10.0` | Multiplies the velocity limit of the last joint of each arm |
 
@@ -453,9 +454,8 @@ Notes:
   counterpart; tune `--inference.chunk_merge={auto,append,aligned}`,
   `--inference.blend_steps/--inference.blend_weight` and `--inference.refill_seconds`
   instead. `--inference.encoding=jpeg` reduces camera bandwidth over Wi-Fi.
-- Only LeRobot-native policies can be served. The old GR00T / Pi0.5 ZMQ backends
-  (which spoke to the NVIDIA GR00T and openpi servers directly) were removed with
-  the async package; `git show v0.2.0:lerobot-async-rby1/` has them.
+- Only LeRobot-native policies can be served. For NVIDIA GR00T and openpi (Pi0.5)
+  policy servers, use the ZMQ client in [`lerobot-async-rby1/`](lerobot-async-rby1).
 
 ## Keeping robots consistent (robot profile)
 
@@ -677,6 +677,7 @@ LeRobot commands that do not apply to RB-Y1:
 |------|-------------|
 | [`lerobot-robot-rby1/`](lerobot-robot-rby1) | RB-Y1 follower robot plugin (`--robot.type=rby1`) |
 | [`lerobot-teleoperator-rby1/`](lerobot-teleoperator-rby1) | RB-Y1 teleoperator plugins (`--teleop.type=rby1_leader_arm`, `--teleop.type=rby1_vr`) |
+| [`lerobot-async-rby1/`](lerobot-async-rby1) | Robot client for Pi0.5 (openpi) and GR00T policy servers over ZMQ |
 | [`tests/`](tests) | Hardware-free tests using a fake `rby1_sdk` |
 
 ## Resources

@@ -635,6 +635,7 @@ def upgrade_profile(data: dict[str, Any], source: Any = "profile") -> dict[str, 
 _NEW_FIELD_DEFAULTS: dict[str, Any] = {
     "use_right_gripper": True,  # added in 0.4.0; before, use_gripper drove both sides
     "use_left_gripper": True,
+    "joint_impedance_torso_hold": False,
 }
 
 

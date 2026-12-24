@@ -1,0 +1,353 @@
+# Copyright 2025 The HuggingFace Inc. team. All rights reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""RB-Y1 robot client for Pi0.5 (openpi) and GR00T policy servers over ZMQ."""
+
+import logging
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import asdict
+from pprint import pformat
+from queue import Empty, Full, Queue
+from typing import Any
+
+import draccus
+import torch
+
+from lerobot.cameras.opencv import OpenCVCameraConfig  # noqa: F401
+from lerobot.cameras.realsense import RealSenseCameraConfig  # noqa: F401
+from lerobot.robots import make_robot_from_config
+from lerobot.utils.import_utils import register_third_party_plugins
+
+from .configs import RobotClientConfig, crossfade
+from .helpers import RawObservation, TimedAction, TimedObservation, get_logger
+from .policy.groot_zmq import (
+    GR00TZMQClient,
+    build_groot_n16_observation,
+    groot_n16_action_dict_to_timed_actions,
+    validate_groot_robot_compatibility,
+)
+from .policy.pi05_zmq import (
+    Pi05ZMQClient,
+    build_pi05_observation,
+    pi05_action_dict_to_timed_actions,
+    validate_pi05_robot_compatibility,
+)
+
+REMOTE_ZMQ_BACKENDS = {
+    "groot_zmq": {
+        "label": "GR00T",
+        "client_cls": GR00TZMQClient,
+        "validator": validate_groot_robot_compatibility,
+        "build_observation": build_groot_n16_observation,
+        "convert_actions": groot_n16_action_dict_to_timed_actions,
+    },
+    "pi05_zmq": {
+        "label": "Pi05",
+        "client_cls": Pi05ZMQClient,
+        "validator": validate_pi05_robot_compatibility,
+        "build_observation": build_pi05_observation,
+        "convert_actions": pi05_action_dict_to_timed_actions,
+    },
+}
+
+
+class RobotClient:
+    prefix = "robot_client"
+    logger = get_logger(prefix)
+
+    def __init__(self, config: RobotClientConfig):
+        if config.backend not in REMOTE_ZMQ_BACKENDS:
+            raise ValueError(f"Unsupported remote backend: {config.backend}")
+        self.config = config
+        self.backend = config.backend
+        self.server_address = config.server_address
+        self.remote_client = None
+
+        self.robot = make_robot_from_config(config.robot)
+        self.robot.connect()
+        REMOTE_ZMQ_BACKENDS[self.backend]["validator"](
+            self.robot,
+            front_camera_key=config.front_camera_key,
+            left_wrist_camera_key=config.left_wrist_camera_key,
+            right_wrist_camera_key=config.right_wrist_camera_key,
+        )
+        self.logger.info(f"Robot connected; {self.remote_backend_name} server at {self.server_address}")
+
+        self.shutdown_event = threading.Event()
+        self.latest_action_lock = threading.Lock()
+        self.latest_action = -1
+        self.action_chunk_size = -1
+        self._chunk_size_threshold = config.chunk_size_threshold
+
+        self.action_queue = Queue()
+        self.remote_observation_queue = Queue(maxsize=1)
+        self.action_queue_lock = threading.Lock()
+        self.start_barrier = threading.Barrier(2)
+        self.must_go = threading.Event()
+        self.must_go.set()
+
+    @property
+    def running(self):
+        return not self.shutdown_event.is_set()
+
+    @property
+    def remote_backend_name(self) -> str:
+        return REMOTE_ZMQ_BACKENDS[self.backend]["label"]
+
+    def start(self):
+        """Connect to the policy server; False when it does not answer a ping."""
+        self.remote_client = REMOTE_ZMQ_BACKENDS[self.backend]["client_cls"](
+            server_address=self.server_address,
+            timeout_ms=self.config.zmq_timeout_ms,
+        )
+        if not self.remote_client.ping():
+            self.logger.error(f"Failed to connect to {self.remote_backend_name} inference server")
+            self.remote_client.close()
+            self.remote_client = None
+            return False
+
+        self.shutdown_event.clear()
+        return True
+
+    def stop(self):
+        self.shutdown_event.set()
+        self.robot.disconnect()
+        if self.remote_client is not None:
+            self.remote_client.close()
+            self.remote_client = None
+
+    def _aggregate_action_queues(
+        self,
+        incoming_actions: list[TimedAction],
+        aggregate_fn: Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None = None,
+    ):
+        """Merge a new chunk into the queue; the two actions after the executed one are kept."""
+        if aggregate_fn is None:
+
+            def aggregate_fn(x1, x2):
+                return x2
+
+        future_action_queue = Queue()
+        with self.action_queue_lock:
+            internal_queue = list(self.action_queue.queue)
+            current_action_queue = {action.get_timestep(): action.get_action() for action in internal_queue}
+
+            with self.latest_action_lock:
+                latest_action = self.latest_action
+
+            guard_until = latest_action + 2
+            protected_timesteps = {
+                old_action.get_timestep()
+                for old_action in internal_queue
+                if latest_action < old_action.get_timestep() <= guard_until
+            }
+            for old_action in internal_queue:
+                if old_action.get_timestep() in protected_timesteps:
+                    future_action_queue.put(old_action)
+
+            def is_overlap(timestep: int) -> bool:
+                return (
+                    timestep > latest_action
+                    and timestep not in protected_timesteps
+                    and timestep in current_action_queue
+                )
+
+            overlap_count = sum(is_overlap(a.get_timestep()) for a in incoming_actions)
+            ramp_steps = min(self.config.crossfade_steps, overlap_count) or overlap_count
+            overlap_index = 0
+
+            for new_action in incoming_actions:
+                timestep = new_action.get_timestep()
+                if timestep <= latest_action or timestep in protected_timesteps:
+                    continue
+
+                if timestep not in current_action_queue:
+                    future_action_queue.put(new_action)
+                    continue
+
+                old_action = current_action_queue[timestep]
+                overlap_index += 1
+                if aggregate_fn is crossfade:
+                    new_weight = min(1.0, overlap_index / (ramp_steps + 1))
+                    action = crossfade(old_action, new_action.get_action(), new_weight)
+                else:
+                    action = aggregate_fn(old_action, new_action.get_action())
+                future_action_queue.put(
+                    TimedAction(timestamp=new_action.get_timestamp(), timestep=timestep, action=action)
+                )
+            self.action_queue = future_action_queue
+
+    def actions_available(self):
+        with self.action_queue_lock:
+            return not self.action_queue.empty()
+
+    def _action_tensor_to_action_dict(self, action_tensor: torch.Tensor) -> dict[str, float]:
+        return {key: action_tensor[i].item() for i, key in enumerate(self.robot.action_features)}
+
+    def control_loop_action(self) -> dict[str, Any] | None:
+        with self.action_queue_lock:
+            try:
+                timed_action = self.action_queue.get_nowait()
+            except Empty:
+                return None
+            with self.latest_action_lock:
+                self.latest_action = timed_action.get_timestep()
+
+        action = self._action_tensor_to_action_dict(timed_action.get_action())
+        return self.robot.send_action(action)
+
+    def _ready_to_send_observation(self):
+        with self.action_queue_lock:
+            return self.action_queue.qsize() / self.action_chunk_size <= self._chunk_size_threshold
+
+    def _build_remote_observation(self, raw_observation: RawObservation) -> dict[str, Any]:
+        return REMOTE_ZMQ_BACKENDS[self.backend]["build_observation"](
+            raw_observation,
+            front_camera_key=self.config.front_camera_key,
+            left_wrist_camera_key=self.config.left_wrist_camera_key,
+            right_wrist_camera_key=self.config.right_wrist_camera_key,
+        )
+
+    def _convert_remote_actions(
+        self,
+        action_dict: dict[str, Any],
+        observation: TimedObservation,
+    ) -> list[TimedAction]:
+        return REMOTE_ZMQ_BACKENDS[self.backend]["convert_actions"](
+            action_dict,
+            timestamp=observation.get_timestamp(),
+            timestep=observation.get_timestep(),
+            environment_dt=self.config.environment_dt,
+            client_device=self.config.client_device,
+        )
+
+    def _put_latest_remote_observation(
+        self,
+        observation: TimedObservation,
+        remote_observation: dict[str, Any],
+    ) -> None:
+        """Keep only the newest observation, so the server never works on a stale one."""
+        try:
+            self.remote_observation_queue.put_nowait((observation, remote_observation))
+            return
+        except Full:
+            pass
+
+        try:
+            self.remote_observation_queue.get_nowait()
+        except Empty:
+            pass
+        self.remote_observation_queue.put_nowait((observation, remote_observation))
+
+    def control_loop_remote_observation(self, task: str) -> RawObservation | None:
+        try:
+            raw_observation: RawObservation = self.robot.get_observation()
+            raw_observation["task"] = task
+
+            with self.latest_action_lock:
+                latest_action = self.latest_action
+
+            observation = TimedObservation(
+                timestamp=time.time(),
+                observation=raw_observation,
+                timestep=max(latest_action, 0),
+            )
+
+            with self.action_queue_lock:
+                observation.must_go = self.must_go.is_set() and self.action_queue.empty()
+
+            remote_observation = self._build_remote_observation(raw_observation)
+            self._put_latest_remote_observation(observation, remote_observation)
+
+            if observation.must_go:
+                self.must_go.clear()
+
+            return raw_observation
+
+        except Exception as e:
+            self.logger.error(f"Error in {self.remote_backend_name} observation loop: {e}")
+            return None
+
+    def receive_remote_actions(self):
+        """Send queued observations to the policy server and merge the returned chunks (receiver thread)."""
+        if self.remote_client is None:
+            raise RuntimeError("Run RobotClient.start() before requesting actions.")
+
+        self.start_barrier.wait()
+
+        while self.running:
+            try:
+                observation, remote_observation = self.remote_observation_queue.get(timeout=0.1)
+            except Empty:
+                continue
+
+            try:
+                request_start = time.perf_counter()
+                action_dict = self.remote_client.get_action(remote_observation)
+                request_time = time.perf_counter() - request_start
+
+                timed_actions = self._convert_remote_actions(action_dict, observation)
+                self.action_chunk_size = max(self.action_chunk_size, len(timed_actions))
+                self._aggregate_action_queues(timed_actions, self.config.aggregate_fn)
+                self.must_go.set()
+
+                self.logger.debug(
+                    f"{self.remote_backend_name} action request for obs #{observation.get_timestep()} "
+                    f"took {request_time * 1000:.2f}ms"
+                )
+
+            except Exception as e:
+                self.logger.error(f"Error in {self.remote_backend_name} action receiving loop: {e}")
+
+    def control_loop(self, task: str) -> None:
+        """Execute queued actions and send observations at the configured rate (main thread)."""
+        self.start_barrier.wait()
+
+        while self.running:
+            control_loop_start = time.perf_counter()
+            if self.actions_available():
+                self.control_loop_action()
+
+            if self._ready_to_send_observation():
+                self.control_loop_remote_observation(task)
+
+            time.sleep(max(0, self.config.environment_dt - (time.perf_counter() - control_loop_start)))
+
+
+@draccus.wrap()
+def async_client(cfg: RobotClientConfig):
+    logging.info(pformat(asdict(cfg)))
+
+    client = RobotClient(cfg)
+
+    if client.start():
+        action_receiver_thread = threading.Thread(target=client.receive_remote_actions, daemon=True)
+        action_receiver_thread.start()
+        try:
+            client.control_loop(task=cfg.task)
+        finally:
+            client.stop()
+            action_receiver_thread.join(timeout=1.0)
+            client.logger.info("Client stopped")
+
+
+def main() -> None:
+    register_third_party_plugins()
+    async_client()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=61", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lerobot_async_inference"
+version = "0.4.0"
+description = "RB-Y1 robot client for remote Pi0.5 (openpi) and GR00T policy servers over ZMQ"
+readme = "README.md"
+authors = [
+  { name = "Rainbow Robotics" },
+]
+license = { text = "Apache-2.0" }
+requires-python = ">=3.12"
+keywords = ["lerobot", "rby1", "rainbow-robotics", "inference", "pi0.5", "gr00t", "zmq", "robotics"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "License :: OSI Approved :: Apache Software License",
+  "Operating System :: OS Independent",
+]
+dependencies = [
+  "lerobot>=0.7.1,<0.8",
+  "lerobot_robot_rby1>=0.4.0",
+  "pyzmq>=26.2.1",
+  "msgpack>=1.0.7,<2.0.0",
+  "numpy",
+  "torch",
+]
+
+[project.urls]
+Homepage = "https://github.com/RainbowRobotics/rby1-lerobot"
+Repository = "https://github.com/RainbowRobotics/rby1-lerobot"
+Issues = "https://github.com/RainbowRobotics/rby1-lerobot/issues"
+
+[project.scripts]
+rby1-robot-client = "lerobot_async_inference.robot_client:main"
+rby1-robot-client-demo = "lerobot_async_inference.robot_client_demo:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["lerobot_async_inference*"]
+exclude = ["*.egg-info"]

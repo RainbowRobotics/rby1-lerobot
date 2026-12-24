@@ -177,6 +177,10 @@ class Rby1Config(RobotConfig):
     # JointPosition, yielding compliant behaviour.
     use_joint_impedance: bool = False
 
+    # Joint mode without use_torso: hold the torso with JointImpedance (torso
+    # gains below) where it is at the first action after connect / ready pose.
+    joint_impedance_torso_hold: bool = False
+
     # Joint stiffness (Nm/rad) and torque limit (Nm). The arm values apply to
     # both arms; the torso values are used when use_torso=True.
     # Higher stiffness -> stiffer, lower -> more compliant.
@@ -342,6 +346,11 @@ class Rby1Config(RobotConfig):
             raise ValueError(
                 'Rby1Config.version must be "auto" or one of "1.0"/"1.1"/"1.2"/"1.3", '
                 f'got "{self.version}".'
+            )
+        if self.joint_impedance_torso_hold and (self.action_mode != "joint" or self.use_torso):
+            raise ValueError(
+                "Rby1Config.joint_impedance_torso_hold holds a torso the action does not command: "
+                'it needs action_mode="joint" and use_torso=False.'
             )
         for name in (
             # The controller rejects commands with a non-positive damping ratio.
