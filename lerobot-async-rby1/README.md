@@ -38,9 +38,10 @@ Keys of `rby1-robot-client-demo`:
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `--chunk_size_threshold` | `0.5` | Send the next observation when the queue holds this share of a chunk or less |
+| `--chunk_size_threshold` | `0.5` | Request the next chunk when the queue holds this share of a chunk or less |
 | `--aggregate_fn_name` | `weighted_average` | How an overlapping new chunk is merged into the queue |
-| `--fps` | `30` | Control loop rate |
+| `--fps` | `30` | Control loop rate, one action per turn: `30` plays a 30 fps dataset's policy at its own speed, `60` at twice that |
+| `--restart_blend_steps` | `10` | Steps over which a chunk that meets an empty queue takes over from the last action (`0` = at once) |
 | `--torso_impedance` (demo) | `false` | Hold the torso with joint impedance (`--robot.joint_impedance_torso_hold`) |
 | `--ready_pose_min_time` (demo) | robot default | Duration (s) of the ready-pose motion on `s` |
 | `--pause_gripper_open` (demo) | `1.0` | Gripper opening on `s` (1.0 = fully open) |

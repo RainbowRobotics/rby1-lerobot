@@ -26,10 +26,9 @@ import termios
 import threading
 import time
 import tty
-from contextlib import suppress
 from dataclasses import asdict, dataclass, replace
 from pprint import pformat
-from queue import Empty, Full, Queue
+from queue import Empty, Queue
 from typing import Any
 
 import draccus
@@ -40,7 +39,6 @@ from lerobot.utils.import_utils import register_third_party_plugins
 from .configs import RobotClientConfig
 from .field_defaults import use_field_defaults
 from .helpers import (
-    RawObservation,
     TimedAction,
     TimedObservation,
     get_logger,
@@ -256,8 +254,6 @@ class DemoPi05RobotClient(RobotClient):
             if not self._can_accept_remote_response(generation):
                 return
             cleared = self._clear_action_queue()
-            self._drain_remote_observation_queue()
-            self.must_go.set()
         self._record_event("queue_cleared", reason="request_failed", generation=generation, cleared=cleared)
 
     def _clear_action_queue(self) -> int:
@@ -266,15 +262,6 @@ class DemoPi05RobotClient(RobotClient):
             cleared = self.action_queue.qsize()
             self.action_queue = Queue()
         return cleared
-
-    def _drain_remote_observation_queue(self) -> int:
-        drained = 0
-        while True:
-            try:
-                self.remote_observation_queue.get_nowait()
-                drained += 1
-            except Empty:
-                return drained
 
     def _is_control_blocked(self) -> bool:
         with self.pause_state_lock:
@@ -308,17 +295,12 @@ class DemoPi05RobotClient(RobotClient):
                     start_worker = True
 
             cleared = self._clear_action_queue()
-            drained = self._drain_remote_observation_queue()
-            self.must_go.clear()
+            self.last_action = None  # the robot leaves it for the ready pose
             with self._wrist_nudge_lock:
                 self._wrist_groups.clear()
 
-        self.logger.info(
-            "Paused policy control; cleared queued actions and drained %s remote observations", drained
-        )
-        self._record_event(
-            "pause", generation=generation, cleared=cleared, drained=drained, ready_pose=start_worker
-        )
+        self.logger.info("Paused policy control; cleared %s queued actions", cleared)
+        self._record_event("pause", generation=generation, cleared=cleared, ready_pose=start_worker)
 
         if start_worker:
             self._start_ready_pose_worker()
@@ -339,7 +321,6 @@ class DemoPi05RobotClient(RobotClient):
     def _resume_now(self) -> None:
         with self.policy_control_lock:
             cleared = self._clear_action_queue()
-            drained = self._drain_remote_observation_queue()
 
             with self.pause_state_lock:
                 if self.ready_pose_in_progress:
@@ -349,16 +330,11 @@ class DemoPi05RobotClient(RobotClient):
 
                 self.pause_generation += 1
                 self.resume_requested = False
-                self.must_go.set()
                 self.pause_event.clear()
                 generation = self.pause_generation
 
-        self.logger.info(
-            "Resumed policy control with generation %s after draining %s remote observations",
-            generation,
-            drained,
-        )
-        self._record_event("resume", generation=generation, cleared=cleared, drained=drained)
+        self.logger.info("Resumed policy control with generation %s", generation)
+        self._record_event("resume", generation=generation, cleared=cleared)
 
     def _start_ready_pose_worker(self) -> None:
         thread = threading.Thread(
@@ -592,74 +568,29 @@ class DemoPi05RobotClient(RobotClient):
         except Exception as exc:
             self.logger.warning("Failed to restore terminal settings: %s", exc)
 
-    def _put_latest_remote_observation(
-        self,
-        generation: int,
-        observation: TimedObservation,
-        remote_observation: dict[str, Any],
-    ) -> TimedObservation | None:
-        """Queue the observation; return the not-yet-sent observation it replaced, if any."""
-        payload = (generation, observation, remote_observation)
-        try:
-            self.remote_observation_queue.put_nowait(payload)
+    def _observe(self, generation: int) -> tuple[TimedObservation, dict[str, Any]] | None:
+        """Read the observation for the next request; None when the client was paused or stopped meanwhile."""
+        task = self.active_task
+        start_time = time.perf_counter()
+        observation = self._read_observation(task)
+        if observation is None:
             return None
-        except Full:
-            pass
-
-        replaced = None
-        with suppress(Empty):
-            replaced = self.remote_observation_queue.get_nowait()[1]
-        self.remote_observation_queue.put_nowait(payload)
-        return replaced
-
-    def control_loop_remote_observation(self, task: str) -> RawObservation | None:
-        if self._is_control_blocked():
+        capture_time = time.perf_counter() - start_time
+        raw_observation = observation.get_observation()
+        if LEFT_WRIST_KEY in raw_observation:
+            self._wrist_last_l6 = float(raw_observation[LEFT_WRIST_KEY])  # reference for the next 'w'
+        remote_observation = self._build_remote_observation(raw_observation)
+        if not self._can_accept_remote_response(generation):
             return None
 
-        try:
-            start_time = time.perf_counter()
-            raw_observation: RawObservation = self.robot.get_observation()
-            raw_observation["task"] = task
-            if LEFT_WRIST_KEY in raw_observation:
-                self._wrist_last_l6 = float(raw_observation[LEFT_WRIST_KEY])  # reference for the next 'w'
-
-            with self.latest_action_lock:
-                latest_action = self.latest_action
-
-            observation = TimedObservation(
-                timestamp=time.time(),
-                observation=raw_observation,
-                timestep=max(latest_action, 0),
-            )
-            obs_capture_time = time.perf_counter() - start_time
-
+        recorder = self.recorder
+        if recorder is not None:
             with self.action_queue_lock:
-                observation.must_go = self.must_go.is_set() and self.action_queue.empty()
                 queue_size = self.action_queue.qsize()
-
-            generation = self._current_pause_generation()
-            remote_observation = self._build_remote_observation(raw_observation)
-
-            if not self._can_accept_remote_response(generation):
-                return None
-
-            replaced = self._put_latest_remote_observation(generation, observation, remote_observation)
-            recorder = self.recorder
-            if recorder is not None:
-                recorder.observation(
-                    observation, raw_observation, start_time, obs_capture_time,
-                    generation, queue_size, replaced, task,
-                )
-
-            if observation.must_go:
-                self.must_go.clear()
-
-            return raw_observation
-
-        except Exception as exc:
-            self.logger.error("Error in %s observation loop: %s", self.remote_backend_name, exc)
-            self._record_event("obs_error", error=repr(exc)[:200])
-            return None
+            recorder.observation(
+                observation, raw_observation, start_time, capture_time, generation, queue_size, None, task
+            )
+        return observation, remote_observation
 
     def control_loop_action(self, recorder: InferenceRecorder | None = None) -> dict[str, Any] | None:
         """Pop and send one action unless policy control is paused.
@@ -679,6 +610,7 @@ class DemoPi05RobotClient(RobotClient):
                     timed_action = self.action_queue.get_nowait()
                 except Empty:
                     return None
+            self.last_action = timed_action.get_action()  # as queued, without the 'w' turn
 
             if shift := self._wrist_turn_sent(time.time()):
                 timed_action = self._shift_left_wrist(timed_action, shift, clip=True)
@@ -735,7 +667,6 @@ class DemoPi05RobotClient(RobotClient):
             self._aggregate_action_queues(queued_actions, self.config.aggregate_fn)
             if record is not None:
                 record.accept(timed_actions, self.action_queue.qsize())
-            self.must_go.set()
 
         self.logger.debug(
             "%s action request for obs #%s took %.2fms",
@@ -759,16 +690,22 @@ class DemoPi05RobotClient(RobotClient):
                     if not self._wait_for_server():
                         break
                     connected = True
-                    with self.policy_control_lock:
-                        self._drain_remote_observation_queue()
-                        if not self._is_control_blocked():
-                            self.must_go.set()
+                if self._is_control_blocked():
+                    self.shutdown_event.wait(0.02)
+                    continue
+                if not self._wait_until_observation_due():
+                    continue
+                generation = self._current_pause_generation()
                 try:
-                    generation, observation, remote_observation = self.remote_observation_queue.get(timeout=0.1)
-                except Empty:
+                    observed = self._observe(generation)
+                except Exception as exc:
+                    self.logger.error("Error reading the %s observation: %s", self.remote_backend_name, exc)
+                    self._record_event("obs_error", error=repr(exc)[:200])
+                    self.shutdown_event.wait(self.config.environment_dt)
                     continue
-                if not self._can_accept_remote_response(generation):
+                if observed is None:
                     continue
+                observation, remote_observation = observed
                 record = None
                 # The request is ended on the recorder that began it, even if 'r' swaps it meanwhile.
                 recorder = self.recorder
@@ -804,9 +741,8 @@ class DemoPi05RobotClient(RobotClient):
             finally:
                 self._receiver_done.set()
 
-    def control_loop(self, task: str) -> None:
+    def control_loop(self) -> None:
         self.start_barrier.wait()
-        # `task` is the initial ('a') instruction; the keyboard can switch it while running.
         self.logger.info("Control loop started")
         self.log_active_task()
 
@@ -816,9 +752,8 @@ class DemoPi05RobotClient(RobotClient):
 
             if not self._is_control_blocked() and self.actions_available():
                 self.control_loop_action(recorder)
-
-            if not self._is_control_blocked() and self._ready_to_send_observation():
-                self.control_loop_remote_observation(self.active_task)
+                if self._ready_to_send_observation():
+                    self.observation_due.set()
 
             if recorder is not None:
                 recorder.tick(control_loop_start, self._is_control_blocked())
@@ -867,7 +802,7 @@ def async_client(cfg: DemoRobotClientConfig):
         try:
             action_receiver_thread.start()
             client.start_keyboard_listener()
-            client.control_loop(task=cfg.task)
+            client.control_loop()
         finally:
             if action_receiver_thread.ident is None:
                 client._receiver_done.set()

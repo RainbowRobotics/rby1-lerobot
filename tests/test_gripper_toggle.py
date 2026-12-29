@@ -218,3 +218,38 @@ def test_profile_without_the_flags_means_both_grippers(tmp_path) -> None:
     current = rprofile.build_profile(Rby1Config(address=ADDRESS, cameras={}, **NO_LEFT))
     diffs = rprofile.diff_profiles(loaded, current)
     assert [(d.key, d.severity) for d in diffs] == [("robot_config.use_left_gripper", rprofile.ERROR)]
+
+
+def test_one_thread_at_a_time_on_the_gripper_line(monkeypatch) -> None:
+    """A client reads the positions in one thread while its control loop sends targets."""
+    import threading
+    import time
+
+    gripper = Rby1Gripper()
+    gripper.connect()
+    busy, clashes = threading.Lock(), []
+
+    def exclusive(call):
+        def wrapped(*args):
+            if not busy.acquire(blocking=False):
+                clashes.append(call.__name__)
+                return call(*args)
+            try:
+                time.sleep(0.001)
+                return call(*args)
+            finally:
+                busy.release()
+        return wrapped
+
+    for name in ("group_fast_sync_read_encoder", "group_sync_write_send_position"):
+        monkeypatch.setattr(gripper._bus, name, exclusive(getattr(gripper._bus, name)))
+    reader = threading.Thread(target=lambda: [gripper.get_positions() for _ in range(50)])
+    reader.start()
+    for _ in range(50):
+        gripper.set_positions(np.zeros(2))
+    reader.join()
+    assert clashes == []
+
+    gripper.disconnect()
+    gripper.set_positions(np.zeros(2))  # after the disconnect: ignored
+    np.testing.assert_array_equal(gripper.get_positions(), np.zeros(2))

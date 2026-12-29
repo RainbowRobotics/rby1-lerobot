@@ -14,7 +14,7 @@ Session layout (``<debug_record_dir>/<YYYYmmdd_HHMMSS>/``)::
     meta.json            config, clock mapping, feature names, tasks, git state
     events.jsonl         start/stop, pause/resume, task switch, failures, drops
     ticks/part_*.npz     one row per control-loop iteration
-    obs/part_*.npz       one row per observation captured and queued
+    obs/part_*.npz       one row per observation captured for a request
     requests/part_*.npz  one row per server request (raw + converted chunk)
     state/part_*.npz     SDK state stream (optional)
     images/<cam>/r<req>_t<timestep>.jpg   images actually sent to the server
@@ -329,7 +329,7 @@ class InferenceRecorder:
             self._hook_error("action_sent", exc)
 
     def tick(self, loop_start_perf: float, blocked: bool) -> None:
-        """Control thread, once per loop iteration after the action and observation steps."""
+        """Control thread, once per loop iteration after the action."""
         if not self.active:
             return
         try:
@@ -354,9 +354,10 @@ class InferenceRecorder:
         replaced: Any,
         task: str,
     ) -> None:
-        """Control thread, after the observation was queued for the server.
+        """Request thread, after the observation was read and before it is sent.
 
-        ``replaced`` is the not-yet-sent observation this one evicted (or None);
+        ``replaced`` is the not-yet-sent observation this one evicted. The clients until 12/2026 read
+        more observations than they sent; now it is always None.
         ``task`` is the instruction text sent with this observation.
         """
         if not self.active:

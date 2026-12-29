@@ -8,9 +8,11 @@ import time
 
 import numpy as np
 import pytest
+import torch
 
 from lerobot_async_inference import robot_client_demo as demo
 from lerobot_async_inference.configs import RobotClientConfig
+from lerobot_async_inference.helpers import TimedAction
 from lerobot_async_inference.inspect_infer_record import _load_requests
 from lerobot_async_inference.policy.pi05_zmq import PI05_STATE_KEYS
 from lerobot_async_inference.robot_replay import ReplayConfig, load_actions, replay
@@ -45,7 +47,7 @@ def run_client(tmp_path, monkeypatch, start_policy_server):
         ))
         assert client.start()
         threads = [threading.Thread(target=client.receive_remote_actions, daemon=True),
-                   threading.Thread(target=client.control_loop, args=("pick",), daemon=True)]
+                   threading.Thread(target=client.control_loop, daemon=True)]
         for thread in threads:
             thread.start()
         cleanup.append(client.stop)
@@ -123,12 +125,126 @@ def test_pause_stops_sending_until_resume(run_client, monkeypatch) -> None:
     client, server = run_client()
     monkeypatch.setattr(client.robot, "move_to_ready_pose", lambda **kwargs: None)
     client.pause_and_ready()
+    assert client.last_action is None  # the next chunk starts from the ready pose, not from the old target
     _wait(lambda: not client.ready_pose_in_progress)
     step, requests = client.latest_action, len(server.requests)
     time.sleep(0.3)
     assert (client.latest_action, len(server.requests)) == (step, requests)
     client.resume_from_pause()
     _wait(lambda: client.latest_action > step + 5)
+
+
+def test_actions_go_on_while_the_cameras_are_read(run_client, monkeypatch) -> None:
+    """A read that waits (for a camera frame) does not slow the actions down."""
+    client, _ = run_client()
+    reading, frame = threading.Event(), threading.Event()
+    get_observation = client.robot.get_observation
+
+    def waiting_read():
+        reading.set()
+        frame.wait(5.0)
+        return get_observation()
+
+    monkeypatch.setattr(client.robot, "get_observation", waiting_read)
+    assert reading.wait(5.0)
+    step = client.latest_action
+    _wait(lambda: client.latest_action >= step + 5, timeout=2.0)
+    frame.set()
+
+
+def test_empty_queue_holds_then_goes_on_with_the_next_step(run_client, monkeypatch) -> None:
+    client, _ = run_client()
+    steps, targets = [], []
+    send_action = client.robot.send_action
+
+    def record(action):
+        steps.append(client.latest_action)
+        targets.append(action["right_arm_0.pos"])
+        return send_action(action)
+
+    monkeypatch.setattr(client.robot, "send_action", record)
+    server_free = threading.Event()
+    elsewhere = client.remote_client.get_action(client._build_remote_observation(client.robot.get_observation()))
+    elsewhere = {"actions": elsewhere["actions"] + 0.5}
+
+    def late_and_elsewhere(observation):
+        server_free.wait(5.0)
+        return elsewhere
+
+    monkeypatch.setattr(client.remote_client, "get_action", late_and_elsewhere)
+    _wait(lambda: not client.actions_available())
+    time.sleep(0.1)
+    held = len(steps)
+    time.sleep(0.2)
+    assert len(steps) == held  # nothing is sent: the robot keeps its last target
+    server_free.set()
+    _wait(lambda: len(steps) >= held + 15)  # further chunks arrive on the way
+    monkeypatch.undo()
+    assert np.diff(steps[: held + 15]).tolist() == [1] * (held + 14)
+    # 0.5 rad away: ten steps to get there, not one.
+    way = np.diff(targets[held - 1 : held + 15])
+    assert way.max() < 0.06
+    assert way.sum() == pytest.approx(0.5, abs=1e-3)
+
+
+def _merge(*, queued, incoming, last_action, latest=9, blend=10, further=()):
+    """Values left in the queue after chunks of (timestep, value) pairs are merged."""
+    client = demo.DemoPi05RobotClient.__new__(demo.DemoPi05RobotClient)
+    client.config = RobotClientConfig(robot=_robot_config(), restart_blend_steps=blend)
+    client.action_queue_lock, client.latest_action_lock = threading.Lock(), threading.Lock()
+    client.latest_action = latest
+    client.last_action = None if last_action is None else torch.tensor([last_action])
+    client.restart_from, client.restart_step = None, -1
+    client.action_queue = demo.Queue()
+
+    def timed(pairs):
+        return [TimedAction(timestamp=0.0, timestep=t, action=torch.tensor([v])) for t, v in pairs]
+
+    for action in timed(queued):
+        client.action_queue.put(action)
+    for chunk in (incoming, *further):
+        client._aggregate_action_queues(timed(chunk), client.config.aggregate_fn)
+    return {a.get_timestep(): pytest.approx(a.get_action().item(), abs=1e-6) for a in client.action_queue.queue}
+
+
+def test_chunk_after_an_empty_queue_is_blended_in() -> None:
+    ones = [(t, 1.0) for t in range(5, 25)]
+    ramp = {9 + i: i / 11 for i in range(1, 11)} | {t: 1.0 for t in range(20, 25)}
+    assert _merge(queued=[], incoming=ones, last_action=0.0) == ramp
+    # A second chunk on the way: the ramp goes on, now to its values.
+    twos = [(t, 2.0) for t in range(8, 25)]
+    second = {10: 1 / 11, 11: 2 / 11} | {9 + i: 2 * i / 11 for i in range(3, 11)} | {t: 1.7 for t in range(20, 25)}
+    assert _merge(queued=[], incoming=ones, further=[twos], last_action=0.0) == second
+    # Only the two protected actions are left: from the later one.
+    left = _merge(queued=[(10, 0.0), (11, 0.0)], incoming=ones, last_action=0.5)
+    assert left == {10: 0.0, 11: 0.0} | {11 + i: i / 11 for i in range(1, 11)} | {t: 1.0 for t in range(22, 25)}
+    # With actions to merge with, the aggregate function decides, as before (0.3 old + 0.7 new).
+    merged = _merge(queued=[(t, 0.0) for t in range(10, 15)], incoming=ones, last_action=0.0)
+    assert merged == {10: 0.0, 11: 0.0, 12: 0.7, 13: 0.7, 14: 0.7} | {t: 1.0 for t in range(15, 25)}
+    # Nothing to come from (first chunk, or after a pause), or switched off.
+    plain = {t: 1.0 for t in range(10, 25)}
+    assert _merge(queued=[], incoming=ones, last_action=None) == plain
+    assert _merge(queued=[], incoming=ones, last_action=0.0, blend=0) == plain
+
+
+def test_robot_is_not_disconnected_during_a_read(run_client, monkeypatch) -> None:
+    client, _ = run_client()
+    order, reading = [], threading.Event()
+    get_observation, disconnect = client.robot.get_observation, client.robot.disconnect
+
+    def slow_read():
+        reading.set()
+        time.sleep(0.2)
+        observation = get_observation()
+        order.append("read")
+        return observation
+
+    monkeypatch.setattr(client.robot, "get_observation", slow_read)
+    monkeypatch.setattr(client.robot, "disconnect", lambda: order.append("disconnect") or disconnect())
+    assert reading.wait(5.0)
+    demo.RobotClient.stop(client)
+    assert order[-1] == "disconnect"
+    assert "read" in order
 
 
 def test_queue_sizes_are_kept_only_for_the_plot(run_client) -> None:
@@ -143,6 +259,8 @@ def test_old_backend_name_and_unused_options() -> None:
     assert config.backend == "pi05_zmq"
     with pytest.raises(ValueError, match="backend"):
         RobotClientConfig(robot=_robot_config(), backend="grpc")
+    with pytest.raises(ValueError, match="restart_blend_steps"):
+        RobotClientConfig(robot=_robot_config(), restart_blend_steps=-1)
     with pytest.raises(ValueError, match="extra_latency_ms"):
         demo.DemoRobotClientConfig(robot=_robot_config(), extra_latency_ms=-1)
 

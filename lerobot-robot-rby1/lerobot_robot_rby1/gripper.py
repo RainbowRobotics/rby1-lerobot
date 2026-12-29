@@ -14,6 +14,7 @@ the mechanical opening, measured from the closed limit.
 from __future__ import annotations
 
 import logging
+import threading
 import time
 
 import numpy as np
@@ -67,6 +68,9 @@ class Rby1Gripper:
         self._max_open = float(max_open)
         self._position_torque = float(position_torque)
         self._bus = None
+        # The motors share one serial line and the SDK does not lock it. A client may read the
+        # positions in one thread while its control loop sends targets.
+        self._bus_lock = threading.Lock()
         # Encoder values (radians) discovered during homing.
         self._open_rad: np.ndarray = np.zeros(2)
         self._close_rad: np.ndarray = np.zeros(2)
@@ -119,15 +123,16 @@ class Rby1Gripper:
         logger.info(f"Rby1Gripper connected and homed ({', '.join(self._sides())}).")
 
     def disconnect(self) -> None:
-        if self._bus is not None:
-            try:
-                self._bus.group_sync_write_torque_enable(
-                    [(dev_id, 0) for dev_id in self._ids]
-                )
-            except Exception:
-                pass
-            self._bus = None
-            self._homed = False
+        with self._bus_lock:
+            if self._bus is not None:
+                try:
+                    self._bus.group_sync_write_torque_enable(
+                        [(dev_id, 0) for dev_id in self._ids]
+                    )
+                except Exception:
+                    pass
+                self._bus = None
+                self._homed = False
         logger.info("Rby1Gripper disconnected.")
 
     def _sides(self) -> list[str]:
@@ -247,9 +252,12 @@ class Rby1Gripper:
             f"[Gripper] set_positions: normalized={normalized.round(3)}, "
             f"target_rad={target_rad.round(4)}"
         )
-        self._bus.group_sync_write_send_position(
-            [(dev_id, float(target_rad[dev_id])) for dev_id in self._ids]
-        )
+        with self._bus_lock:
+            if self._bus is None:  # disconnected meanwhile
+                return
+            self._bus.group_sync_write_send_position(
+                [(dev_id, float(target_rad[dev_id])) for dev_id in self._ids]
+            )
 
     def get_positions(self) -> np.ndarray:
         """Read the current normalised positions.
@@ -264,7 +272,10 @@ class Rby1Gripper:
         """
         if not self._homed:
             return np.zeros(2)
-        result = self._bus.group_fast_sync_read_encoder(self._ids)
+        with self._bus_lock:
+            if self._bus is None:  # disconnected meanwhile
+                return self._last_positions.copy()
+            result = self._bus.group_fast_sync_read_encoder(self._ids)
         enc_map = {dev_id: enc for dev_id, enc in result} if result is not None else {}
         if any(dev_id not in enc_map for dev_id in self._ids):
             if not self._read_failed_logged:

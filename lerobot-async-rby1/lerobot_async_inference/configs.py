@@ -56,9 +56,12 @@ class RobotClientConfig:
     client_device: str = field(default="cpu", metadata={"help": "Device the received actions are moved to"})
     chunk_size_threshold: float = field(
         default=0.5,
-        metadata={"help": "Send the next observation when the queue holds this share of a chunk or less"},
+        metadata={"help": "Request the next chunk when the queue holds this share of a chunk or less"},
     )
-    fps: int = field(default=30, metadata={"help": "Control loop rate (Hz)"})
+    fps: int = field(
+        default=30,
+        metadata={"help": "Control loop rate (Hz), one action per turn: the dataset fps plays the policy at its own speed"},
+    )
     zmq_timeout_ms: int = field(default=10_000, metadata={"help": "Timeout of one request (ms)"})
     front_camera_key: str = field(default="front", metadata={"help": "Camera name of the front (head) camera"})
     right_wrist_camera_key: str = field(default="right", metadata={"help": "Camera name of the right wrist camera"})
@@ -70,6 +73,10 @@ class RobotClientConfig:
     crossfade_steps: int = field(
         default=0,
         metadata={"help": "With crossfade: overlap steps the new chunk takes to reach full weight (0 = all)"},
+    )
+    restart_blend_steps: int = field(
+        default=10,
+        metadata={"help": "Steps over which a chunk that meets an empty queue takes over from the last action (0 = at once)"},
     )
     debug_visualize_queue_size: bool = field(
         default=False, metadata={"help": "Plot the action queue size over the run when the client stops"}
@@ -102,5 +109,7 @@ class RobotClientConfig:
                 raise ValueError(f"{name} cannot be empty")
         if self.crossfade_steps < 0:
             raise ValueError(f"crossfade_steps must be non-negative, got {self.crossfade_steps}")
+        if self.restart_blend_steps < 0:
+            raise ValueError(f"restart_blend_steps must be non-negative, got {self.restart_blend_steps}")
 
         self.aggregate_fn = get_aggregate_function(self.aggregate_fn_name)

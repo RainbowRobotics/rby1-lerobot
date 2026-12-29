@@ -1259,11 +1259,12 @@ class Rby1(Robot):
         """
         if self._gripper is None:
             return {}
-        gripper_target = np.asarray(self._gripper.get_positions(), dtype=np.float64).copy()
-        keys: dict[int, str] = {}
-        for side in self._gripper_sides:
-            idx = GRIPPER_SIDES.index(side)
-            keys[idx] = key = f"{side}_gripper_0{POS_SUFFIX}"
+        keys = {GRIPPER_SIDES.index(side): f"{side}_gripper_0{POS_SUFFIX}" for side in self._gripper_sides}
+        if all(key in action for key in keys.values()):
+            gripper_target = np.zeros(2)  # no reading needed; a side not in use is ignored
+        else:
+            gripper_target = np.asarray(self._gripper.get_positions(), dtype=np.float64).copy()
+        for idx, key in keys.items():
             if key in action:
                 gripper_target[idx] = 1.0 - float(action[key])
         # Clipped here, not only inside set_positions(), so the returned
