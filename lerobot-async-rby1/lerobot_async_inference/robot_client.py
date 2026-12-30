@@ -108,7 +108,7 @@ class RobotClient:
         self.action_queue_size: list[int] = []  # filled with --debug_visualize_queue_size
         self.action_queue_lock = threading.Lock()
         self.start_barrier = threading.Barrier(2)
-        # Set by the control loop when the queue is down to the threshold.
+        # Set by the control loop while the queue is down to the threshold, cleared when an observation is read.
         self.observation_due = threading.Event()
         # Held while the robot is read, so that stop() does not disconnect it meanwhile.
         self.robot_read_lock = threading.Lock()
@@ -268,12 +268,15 @@ class RobotClient:
         )
 
     def _wait_until_observation_due(self) -> bool:
-        """Request thread: True once the queue is down to the threshold, False after 0.1 s without that."""
+        """Request thread: True once a chunk is due, False after 0.1 s without that.
+
+        A chunk that was due while the last request ran counts too: it is asked for right after the
+        answer, although the queue is above the threshold again. The actions executed are newer that way.
+        """
+        if not self._ready_to_send_observation() and not self.observation_due.wait(timeout=0.1):
+            return False
         self.observation_due.clear()
-        if self._ready_to_send_observation():
-            return True
-        self.observation_due.wait(timeout=0.1)
-        return self._ready_to_send_observation()
+        return True
 
     def _read_observation(self, task: str) -> TimedObservation | None:
         """Read the robot and the cameras (request thread); None when the client is stopping."""

@@ -152,6 +152,21 @@ def test_actions_go_on_while_the_cameras_are_read(run_client, monkeypatch) -> No
     frame.set()
 
 
+def test_the_next_observation_is_read_as_soon_as_an_answer_has_come(run_client, monkeypatch) -> None:
+    """A chunk that is due during a request is asked for again right after it."""
+    client, _ = run_client(extra_latency_ms=100)
+    read, left = client.robot.get_observation, []
+
+    def counted_read():
+        left.append(client.action_queue.qsize() / client.action_chunk_size)
+        return read()
+
+    monkeypatch.setattr(client.robot, "get_observation", counted_read)
+    _wait(lambda: len(left) >= 6, timeout=10.0)
+    threshold = client.config.chunk_size_threshold
+    assert min(left) <= threshold < max(left)
+
+
 def test_empty_queue_holds_then_goes_on_with_the_next_step(run_client, monkeypatch) -> None:
     client, _ = run_client()
     steps, targets = [], []
