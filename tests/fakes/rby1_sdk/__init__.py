@@ -15,6 +15,7 @@ import logging
 import os
 import threading
 import time
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -241,6 +242,13 @@ class _RobotInfo:
         self.sdk_version = __version__
         self.version = "0.0.0+fake-core"
         self.robot_version = name
+        self.power_infos = [SimpleNamespace(name=n) for n in ("5v", "12v", "24v", "48v")]
+
+
+class _FTSensorData:
+    def __init__(self, force, torque):
+        self.force = np.array(force, dtype=np.float64)
+        self.torque = np.array(torque, dtype=np.float64)
 
 
 class _RobotState:
@@ -250,6 +258,9 @@ class _RobotState:
         self.velocity = np.zeros(n)
         self.torque = np.zeros(n)
         self.current = np.zeros(n)
+        # A different value on every axis, so a swapped one shows.
+        self.ft_sensor_right = _FTSensorData([1.0, 2.0, 3.0], [0.1, 0.2, 0.3])
+        self.ft_sensor_left = _FTSensorData([-1.0, -2.0, -3.0], [-0.1, -0.2, -0.3])
         self.target_position = np.zeros(n)
 
 

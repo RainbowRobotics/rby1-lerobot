@@ -43,11 +43,21 @@ from typing import Any, Callable
 
 import numpy as np
 
+from .constants import (
+    WB_ARM_TARGET_GAINS,
+    WB_JOINT_LIMITS,
+    WB_NULLSPACE_WEIGHT,
+    WB_STIFFNESS,
+    WB_TORQUE_LIMIT,
+    WB_TORSO_TARGET_GAINS,
+)
+from .theta_vel import DEG_PER_S, RAD_PER_S
+
 logger = logging.getLogger(__name__)
 
 FORMAT = "rby1-lerobot-profile"
 # 1: plugin 0.3.0 field names (upgraded on load, see _upgrade_v1).
-# 2: plugin 0.3.1, theta.vel in rad/s (see _upgrade_v2).
+# 2: plugin 0.3.1 and the whole-body branch, theta.vel in rad/s (see _upgrade_v2).
 FORMAT_VERSION = 3
 PROFILE_FILENAME = "rby1_profile.json"
 # Where profiles go when Rby1Config.profile_out is not set (override with RBY1_PROFILE_DIR).
@@ -104,8 +114,11 @@ FEATURE_FIELDS = frozenset(
         "use_right_gripper",
         "use_left_gripper",
         "use_mobile_base",
+        "theta_vel_unit",
         "use_velocity",
         "use_torque",
+        "use_ft_sensor",
+        "use_head",
         "action_mode",
     }
 )
@@ -119,6 +132,9 @@ RECORDED_ONLY_FIELDS = frozenset(
         "address",
         "connect_timeout_sec",
         "move_to_ready_on_connect",
+        "ready_pose_enabled_arms_only",
+        "ready_on_record_reset",
+        "record_reset_gripper_wait",
         "model",
         "version",
         "profile_out",
@@ -149,7 +165,11 @@ class Diff:
 def to_jsonable(value: Any) -> Any:
     """Convert dataclasses, enums, numpy and paths into plain JSON values."""
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
-        out = {f.name: to_jsonable(getattr(value, f.name)) for f in dataclasses.fields(value)}
+        out = {
+            f.name: to_jsonable(getattr(value, f.name))
+            for f in dataclasses.fields(value)
+            if "renamed_to" not in f.metadata  # old option names (see Rby1Config)
+        }
         type_name = getattr(value, "type", None)
         if isinstance(type_name, str):
             out["type"] = type_name
@@ -238,16 +258,17 @@ def read_pid_gains(sdk_robot: Any) -> dict[str, Any]:
     return gains
 
 
-def default_semantics(model: str, version: str) -> str:
+def default_semantics(model: str, version: str, theta_vel_unit: str = DEG_PER_S) -> str:
     """The semantics tag RB-Y1 datasets, server configs and rollouts share.
 
     lerobot's remote inference admits a client only when its semantics string
     equals the deployment's; it names the units and conventions of the state /
     action vectors (joint radians, gripper 0..1 open=1, base m/s and deg/s).
-    The trailing ``-v2`` marks the deg/s base yaw rate of plugin 0.4.0; ``-v1``
-    profiles (rad/s) keep their own string, so their server configs still match.
+    The trailing ``-v2`` marks a base yaw rate in deg/s, ``-v1`` in rad/s: the
+    unit of plugin 0.3.x, and of ``theta_vel_unit="rad/s"``.
     """
-    return f"rby1-{model}-v{version.replace('.', '')}-radians-gripper01-v2"
+    tag = "v2" if theta_vel_unit == DEG_PER_S else "v1"
+    return f"rby1-{model}-v{version.replace('.', '')}-radians-gripper01-{tag}"
 
 
 def read_robot_section(
@@ -311,7 +332,6 @@ def plugin_constants(version: str) -> dict[str, Any]:
             "record_sent_action": Rby1.record_sent_action,
             "gripper": {
                 "homing_torque": c.GRIPPER_HOMING_TORQUE,
-                "position_torque": c.GRIPPER_POSITION_TORQUE,
             },
         }
     )
@@ -336,6 +356,9 @@ def build_profile(
     core_parameters: dict[str, Any] | None = None,
     version: str = "1.2",
 ) -> dict[str, Any]:
+    if robot and "semantics" in robot and robot_config.use_mobile_base:
+        semantics = default_semantics(robot["model"], robot["version"], robot_config.theta_vel_unit)
+        robot = {**robot, "semantics": semantics}
     profile: dict[str, Any] = {
         "format": FORMAT,
         "format_version": FORMAT_VERSION,
@@ -394,6 +417,8 @@ def _severity(key: str) -> str | None:
             # Recorded by older plugins, which clipped to hard-coded limits. The
             # limits now come from the robot and are compared as robot.joint_limits.
             return None
+        if rest == "gripper.position_torque":  # now robot_config.gripper_position_torque
+            return None
         return WARN
     if section in ("plugin_version", "lerobot_version"):
         return INFO
@@ -428,6 +453,10 @@ def diff_profiles(reference: dict[str, Any], current: dict[str, Any]) -> list[Di
             if section == "robot_config" and key.startswith("robot_config.cameras.") and key.count(".") < 3:
                 continue
             ref_v, cur_v = ref_flat.get(key, "<missing>"), cur_flat.get(key, "<missing>")
+            if key == "robot_config.theta_vel_unit" and not (
+                ref_sec.get("use_mobile_base") and cur_sec.get("use_mobile_base")
+            ):
+                continue  # no theta.vel on one side (use_mobile_base itself is compared)
             if key.startswith("robot.pid_gains.") and (_unavailable(ref_v) or _unavailable(cur_v)):
                 continue  # not read on one side: nothing to compare
             if not _equal(ref_v, cur_v):
@@ -605,16 +634,12 @@ def _upgrade_v1(data: dict[str, Any]) -> dict[str, Any]:
 
 
 def _upgrade_v2(data: dict[str, Any]) -> dict[str, Any]:
-    """Format 2 (plugin 0.3.1) recorded ``theta.vel`` in rad/s; 0.4.0 uses deg/s."""
+    """Format 2 (plugin 0.3.1, whole-body branch) recorded ``theta.vel`` in rad/s."""
     out = {**data, "format_version": FORMAT_VERSION}
     out.setdefault("upgraded_from_format", 2)
-    if (data.get("robot_config") or {}).get("use_mobile_base"):
-        out[UPGRADE_ERRORS_KEY] = {
-            **(data.get(UPGRADE_ERRORS_KEY) or {}),
-            "use_mobile_base": "true, theta.vel recorded in rad/s by plugin < 0.4.0 (0.4.0 uses deg/s); "
-            "use plugin v0.3.1 with this dataset, or multiply its theta.vel by 180/pi and set "
-            "format_version 3 in meta/rby1_profile.json",
-        }
+    cfg = data.get("robot_config") or {}
+    if cfg.get("use_mobile_base"):
+        out["robot_config"] = {"theta_vel_unit": RAD_PER_S, **cfg}
     return out
 
 
@@ -635,7 +660,34 @@ def upgrade_profile(data: dict[str, Any], source: Any = "profile") -> dict[str, 
 _NEW_FIELD_DEFAULTS: dict[str, Any] = {
     "use_right_gripper": True,  # added in 0.4.0; before, use_gripper drove both sides
     "use_left_gripper": True,
+    "theta_vel_unit": DEG_PER_S,  # formats 1 and 2 with a base: rad/s (see _upgrade_v2)
     "joint_impedance_torso_hold": False,
+    "use_ft_sensor": False,
+    "ready_pose_enabled_arms_only": False,
+    "ready_body_deg": None,
+    "ready_head_deg": None,
+    "unlimited_mode": None,
+    "joint_startup_ramp_after_ready_pose": True,
+    "joint_impedance_right_arm_stiffness": None,
+    "joint_impedance_left_arm_stiffness": None,
+    "joint_impedance_torso_damping_ratio": None,
+    "use_head": False,
+    "wb_stiffness": WB_STIFFNESS,
+    "wb_torque_limit": WB_TORQUE_LIMIT,
+    "wb_damping_ratio": None,
+    "wb_joint_limits": {name: list(limits) for name, limits in WB_JOINT_LIMITS.items()},
+    "wb_torso_target_gains": list(WB_TORSO_TARGET_GAINS),
+    "wb_arm_target_gains": list(WB_ARM_TARGET_GAINS),
+    "wb_nullspace_weight": WB_NULLSPACE_WEIGHT,
+    "wb_nullspace_stiffness": 0.2,
+    "wb_nullspace_damping": 0.2,
+    "wb_hold_time": 0.5,
+    "mobile_base_linear_acceleration_limit": None,
+    "mobile_base_angular_acceleration_limit": None,
+    "gripper_max_open": 1.0,
+    "gripper_position_torque": 0.46,
+    "ready_on_record_reset": False,
+    "record_reset_gripper_wait": 0.5,
 }
 
 

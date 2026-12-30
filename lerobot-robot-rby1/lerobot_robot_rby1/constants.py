@@ -13,6 +13,7 @@ teleoperator action dict and this robot's ``action_features`` stay aligned.
 from __future__ import annotations
 
 import math
+from typing import Any
 
 import numpy as np
 
@@ -25,6 +26,7 @@ JointLimits = dict[str, tuple[float, float]]
 
 TORSO_DOF = 6
 ARM_DOF = 7
+HEAD_DOF = 2
 TOTAL_BODY_DOF = TORSO_DOF + 2 * ARM_DOF  # 20
 
 # ---------------------------------------------------------------------------
@@ -43,6 +45,21 @@ GRIPPER_NAMES: list[str] = ["right_gripper_0", "left_gripper_0"]
 # ".torque" observation channels.
 POS_SUFFIX = ".pos"
 
+
+def with_pos_suffix(action: dict[str, Any]) -> dict[str, Any]:
+    """Accept bare joint / gripper keys (``right_arm_0``) as their ``.pos`` keys.
+
+    Plugins before 0.2 recorded datasets with the bare names; the values are the
+    same (rad, gripper 1 = open). If both spellings are present, ``.pos`` wins.
+    """
+    if _BARE_POS_NAMES.isdisjoint(action):
+        return action
+    renamed = {f"{k}{POS_SUFFIX}": v for k, v in action.items() if k in _BARE_POS_NAMES}
+    return {**renamed, **{k: v for k, v in action.items() if k not in _BARE_POS_NAMES}}
+
+
+_BARE_POS_NAMES = frozenset(TORSO_NAMES + RIGHT_ARM_NAMES + LEFT_ARM_NAMES + GRIPPER_NAMES)
+
 # Mobile-base velocity action keys (body frame), following the LeRobot
 # mobile-base convention (LeKiwi, the keyboard / gamepad base teleops):
 # linear x / y in m/s, yaw rate in deg/s, counter-clockwise positive.
@@ -56,8 +73,28 @@ TORSO_EE_NAMES: list[str] = [f"torso_ee.{s}" for s in EE_SUFFIXES]
 RIGHT_EE_NAMES: list[str] = [f"right_ee.{s}" for s in EE_SUFFIXES]
 LEFT_EE_NAMES: list[str] = [f"left_ee.{s}" for s in EE_SUFFIXES]
 
+# Wrist force/torque sensor observation keys (``use_ft_sensor``): force in N
+# and torque in Nm, in the sensor frame, as reported by rby1-sdk.
+FT_SUFFIXES: list[str] = ["fx", "fy", "fz", "tx", "ty", "tz"]
+RIGHT_FT_NAMES: list[str] = [f"right_ft.{s}" for s in FT_SUFFIXES]
+LEFT_FT_NAMES: list[str] = [f"left_ft.{s}" for s in FT_SUFFIXES]
+
 # Body joints in command order: torso (6) | right arm (7) | left arm (7).
 ALL_JOINT_NAMES: list[str] = TORSO_NAMES + RIGHT_ARM_NAMES + LEFT_ARM_NAMES
+
+# Whole-body action keys (``action_mode="wholebody"``), on top of the three
+# EE poses: per-tick arm nullspace joint targets (radians) — the teleoperator's
+# IK solution, which sets the elbow (swivel) — and the head joint positions.
+# Only the three shoulder joints (arm_0..2) carry a nullspace target: with the
+# hand pose fixed, the arm has one free DOF (the elbow swivel) and the shoulder
+# joints pin it; arm_3 follows from the hand pose and the wrist from both. This
+# keeps the whole-body action within 32 dimensions (18 EE + 6 null + 2 head +
+# 2 grippers + 3 base = 31).
+NULL_SUFFIX = ".null"
+WB_NULL_DOF = 3
+RIGHT_NULL_NAMES: list[str] = [f"{n}{NULL_SUFFIX}" for n in RIGHT_ARM_NAMES[:WB_NULL_DOF]]
+LEFT_NULL_NAMES: list[str] = [f"{n}{NULL_SUFFIX}" for n in LEFT_ARM_NAMES[:WB_NULL_DOF]]
+HEAD_NAMES: list[str] = [f"head_{i}" for i in range(HEAD_DOF)]
 
 # ---------------------------------------------------------------------------
 # EE action mode defaults (Cartesian impedance).
@@ -85,6 +122,24 @@ TORSO_TARGET_GAINS = (1.0, _PI * 0.5, 20.0, _PI * 40.0)
 ARM_TARGET_GAINS   = (3.0, _PI * 2.0, 150.0, _PI * 80.0)
 
 # ---------------------------------------------------------------------------
+# Whole-body action mode defaults (one Cartesian impedance solver for torso +
+# both arms). Values from the semi-humanoid CES teleoperation (rby1_ces_elbow).
+# ---------------------------------------------------------------------------
+
+WB_STIFFNESS = [400.0] * TORSO_DOF + [60.0] * ARM_DOF + [60.0] * ARM_DOF
+WB_TORQUE_LIMIT = [500.0] * TORSO_DOF + [30.0] * ARM_DOF + [30.0] * ARM_DOF
+WB_TORSO_TARGET_GAINS = (1.0, _PI * 0.5, 10.0, _PI * 20.0)
+WB_ARM_TARGET_GAINS = (2.0, _PI * 2.0, 20.0, _PI * 80.0)
+# torso_2 stops short of the straight-knee singularity (vendor example value).
+WB_JOINT_LIMITS: JointLimits = {
+    "torso_1": (math.radians(-30.0), math.radians(90.0)),
+    "torso_2": (math.radians(-150.0), -0.2),
+}
+# Arm nullspace weight: shoulder (swivel) and elbow strong, wrist weak.
+# Weight of the arm_0..2 nullspace targets (the other arm joints get 0).
+WB_NULLSPACE_WEIGHT = [2.0] * WB_NULL_DOF
+
+# ---------------------------------------------------------------------------
 # Dynamixel gripper bus (two motors on /dev/rby1_gripper).
 # Motor ID 0 = right hand, ID 1 = left hand.
 # ---------------------------------------------------------------------------
@@ -93,7 +148,7 @@ GRIPPER_BAUD_RATE = 2_000_000
 GRIPPER_IDS = [0, 1]
 GRIPPER_HOMING_TORQUE = 0.46     # Nm, applied during the homing sweeps
 GRIPPER_HOMING_STEPS = 30        # 0.1 s x 30 = 3 s per direction
-GRIPPER_POSITION_TORQUE = 0.46   # Nm, max torque in position mode
+GRIPPER_POSITION_TORQUE = 0.46   # Nm, default of Rby1Config.gripper_position_torque
 GRIPPER_PING_TIMEOUT_S = 10.0    # wait for the motors to boot after flange power-on
 
 # ---------------------------------------------------------------------------

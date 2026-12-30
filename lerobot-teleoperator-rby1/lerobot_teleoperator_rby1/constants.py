@@ -48,8 +48,9 @@ LEFT_EE_NAMES: list[str] = [f"left_ee.{s}" for s in EE_SUFFIXES]
 # ---------------------------------------------------------------------------
 # Version-specific leader-arm init (ready) pose, in degrees (7 DOF per arm).
 #
-# The single source of truth for the ready pose is the follower robot package
-# (lerobot_robot_rby1.constants.ready_pose_for_version). The leader arm output
+# The single source of truth for the ready pose is the follower robot package:
+# ready_body_deg of this computer's robot.yaml (lerobot_robot_rby1.robot_defaults),
+# else lerobot_robot_rby1.constants.ready_pose_for_version. The leader arm output
 # adds a per-side wrist offset on the last joint before sending it to the robot
 # (see Rby1LeaderArm.get_action), so the leader init pose subtracts that offset
 # on joint 6 — guaranteeing the robot lands exactly on its ready pose.
@@ -57,6 +58,15 @@ LEFT_EE_NAMES: list[str] = [f"left_ee.{s}" for s in EE_SUFFIXES]
 
 # Supported leader-arm firmware versions (matches the robot package).
 SUPPORTED_LEADER_VERSIONS: tuple[str, ...] = ("1.0", "1.1", "1.2", "1.3")
+
+
+def robot_ready_body_deg(version: str) -> list[float]:
+    """The follower robot's ready pose: torso 6, right arm 7, left arm 7 (degrees)."""
+    from lerobot_robot_rby1 import Rby1Config, robot_defaults
+    from lerobot_robot_rby1.constants import ready_pose_for_version
+
+    pose = robot_defaults.defaults_for(Rby1Config, set()).get("ready_body_deg")
+    return [float(v) for v in (np.rad2deg(ready_pose_for_version(version)[0]) if pose is None else pose)]
 
 
 def leader_init_pose_for_version(
@@ -67,23 +77,17 @@ def leader_init_pose_for_version(
     """Return ``(right_init_q_deg, left_init_q_deg)`` for the given version.
 
     The pose is taken from the follower robot's ready pose
-    (:func:`lerobot_robot_rby1.constants.ready_pose_for_version`) so the two
-    packages never drift apart. The leader output applies a wrist offset on the
-    last joint, so it is subtracted here so the robot reaches its ready pose.
+    (:func:`robot_ready_body_deg`) so the two packages never drift apart. The
+    leader output applies a wrist offset on the last joint, so it is subtracted
+    here so the robot reaches its ready pose.
     """
-    from lerobot_robot_rby1.constants import ready_pose_for_version
-
-    _, right_ready, left_ready, _ = ready_pose_for_version(version)
-    right_deg = list(np.rad2deg(right_ready))
-    left_deg = list(np.rad2deg(left_ready))
+    arms = robot_ready_body_deg(version)[TORSO_DOF:]
+    right_deg, left_deg = arms[:ARM_DOF], arms[ARM_DOF:]
     right_deg[6] -= right_wrist_offset_deg
     left_deg[6] -= left_wrist_offset_deg
-    return [float(v) for v in right_deg], [float(v) for v in left_deg]
+    return right_deg, left_deg
 
 
 def leader_torso_target_for_version(version: str) -> list[float]:
     """Torso joints (degrees) of the follower robot's ready pose for ``version``."""
-    from lerobot_robot_rby1.constants import ready_pose_for_version
-
-    body, _, _, _ = ready_pose_for_version(version)
-    return [float(v) for v in np.rad2deg(body[:TORSO_DOF])]
+    return robot_ready_body_deg(version)[:TORSO_DOF]

@@ -58,17 +58,73 @@ def test_theta_vel_is_deg_per_s_counter_clockwise(base_robot) -> None:
     assert _sdk_velocity(base_robot) == ([0.0, 0.0], 0.0)
 
 
-def test_vr_teleop_emits_deg_per_s() -> None:
-    """rby1_vr's thumbstick integrator runs in rad/s; its theta.vel action is deg/s."""
+def _config(**kw) -> Rby1Config:
+    return Rby1Config(address="stub.invalid:1", model="a", version="1.2", use_mobile_base=True, **kw)
+
+
+def test_theta_vel_in_rad_per_s() -> None:
+    """theta_vel_unit="rad/s": the action, the clamp and what is recorded are all in rad/s."""
+    robot = Rby1(_config(theta_vel_unit="rad/s", move_to_ready_on_connect=False, use_gripper=False))
+    robot.connect()
+    try:
+        sent = robot.send_action(_action(robot, **{"theta.vel": 0.5}))
+        assert sent["theta.vel"] == pytest.approx(0.5)
+        assert _sdk_velocity(robot)[1] == pytest.approx(0.5)
+        limit = robot._config.mobile_base_max_angular_velocity
+        sent = robot.send_action(_action(robot, **{"theta.vel": 10.0}))
+        assert sent["theta.vel"] == pytest.approx(limit)
+        assert _sdk_velocity(robot)[1] == pytest.approx(limit)
+    finally:
+        robot.disconnect()
+
+    with pytest.raises(ValueError, match="theta_vel_unit"):
+        _config(theta_vel_unit="deg")
+
+
+def _vr_yaw_action() -> tuple[float, float]:
+    """(theta.vel of the rby1_vr action, the yaw rate in rad/s it stands for)."""
     from lerobot_teleoperator_rby1 import Rby1VR, Rby1VRConfig
 
     teleop = Rby1VR(Rby1VRConfig(use_torso=False, use_right_arm=False, use_left_arm=False,
                                  use_gripper=False, use_mobile_base=True))
     teleop._mobile_base._angular = 0.7  # the integrator's steady state for a full stick (rad/s)
-    angular = teleop._mobile_base.velocity[1]
     action = teleop._build_action({})
     assert set(action) == {"x.vel", "y.vel", "theta.vel"}
-    assert action["theta.vel"] == pytest.approx(math.degrees(angular))
+    return action["theta.vel"], teleop._mobile_base.velocity[1]
+
+
+def _wholebody_yaw_action() -> tuple[float, float]:
+    import numpy as np
+    from lerobot_teleoperator_rby1 import Rby1VRWholebody, Rby1VRWholebodyConfig
+    from lerobot_teleoperator_rby1.wb_retarget import Targets
+
+    pose = np.eye(4)
+    targets = Targets(T_t5=pose, T_hand={"right": pose, "left": pose},
+                      q_ns={"right": np.zeros(7), "left": np.zeros(7)}, head=np.zeros(2),
+                      base_v=np.zeros(2), base_w=0.7, closed={"right": False, "left": False}, info={})
+    teleop = Rby1VRWholebody(Rby1VRWholebodyConfig())
+    return teleop._build_action(targets)["theta.vel"], targets.base_w
+
+
+@pytest.mark.parametrize("yaw_action", [_vr_yaw_action, _wholebody_yaw_action], ids=["rby1_vr", "rby1_vr_wholebody"])
+def test_vr_teleops_send_the_unit_the_robot_takes(yaw_action, tmp_path, monkeypatch) -> None:
+    theta, angular = yaw_action()  # no robot in this process, no robot.yaml
+    assert theta == pytest.approx(math.degrees(angular))
+
+    # A robot of its own process (e.g. a remote robot): the unit comes from robot.yaml.
+    robot_yaml = tmp_path / "robot.yaml"
+    robot_yaml.write_text("robot:\n  theta_vel_unit: rad/s\n")
+    monkeypatch.setenv("RBY1_ROBOT_CONFIG", str(robot_yaml))
+    theta, angular = yaw_action()
+    assert theta == pytest.approx(angular)
+
+    # The robot of this process decides, whatever the file says.
+    Rby1(_config(theta_vel_unit="deg/s"))
+    theta, angular = yaw_action()
+    assert theta == pytest.approx(math.degrees(angular))
+    Rby1(_config(theta_vel_unit="rad/s"))
+    theta, angular = yaw_action()
+    assert theta == pytest.approx(angular)
 
 
 def test_stream_is_recreated_after_a_stall(base_robot) -> None:

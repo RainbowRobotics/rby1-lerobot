@@ -37,7 +37,6 @@ Button mapping
 from __future__ import annotations
 
 import logging
-import math
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -46,6 +45,7 @@ import numpy as np
 
 from lerobot.teleoperators.teleoperator import Teleoperator
 from lerobot.utils.errors import DeviceAlreadyConnectedError, DeviceNotConnectedError
+from lerobot_robot_rby1 import theta_vel
 
 from .config_rby1_vr import Rby1VRConfig
 from .constants import (
@@ -549,12 +549,12 @@ class Rby1VR(Teleoperator):
                 action[key] = self._last_gripper.get(key, 1.0)
 
         # Mobile base: body-frame velocity from the thumbstick integrator, whose
-        # yaw rate is rad/s; theta.vel follows the LeRobot convention (deg/s).
+        # yaw rate is rad/s; theta.vel is sent in the unit the robot takes.
         if cfg.use_mobile_base:
             linear, angular = self._mobile_base.velocity
             action["x.vel"] = float(linear[0])
             action["y.vel"] = float(linear[1])
-            action["theta.vel"] = math.degrees(angular)
+            action["theta.vel"] = theta_vel.from_rad(angular, theta_vel.robot_unit())
 
         return action
 

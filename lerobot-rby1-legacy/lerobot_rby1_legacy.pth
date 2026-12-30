@@ -1,0 +1,1 @@
+import lerobot_rby1_legacy._alias; lerobot_rby1_legacy._alias.install()

@@ -21,11 +21,13 @@ CONFIGS: dict[str, dict] = {
     "default": {},
     "torso": {"use_torso": True},
     "velocity_torque": {"use_velocity": True, "use_torque": True},
+    "ft_sensor": {"use_torque": True, "use_ft_sensor": True},
     "mobile_base": {"use_mobile_base": True},
     "right_arm_only": {"use_left_arm": False},
     "no_gripper": {"use_gripper": False},
     "no_left_gripper": {"use_left_gripper": False},
     "ee": {"action_mode": "ee", "use_torso": True},
+    "wholebody": {"action_mode": "wholebody", "use_torso": True, "use_head": True, "use_mobile_base": True},
 }
 
 

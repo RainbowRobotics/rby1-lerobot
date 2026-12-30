@@ -20,7 +20,7 @@ import time
 from collections.abc import Callable
 from dataclasses import asdict
 from pprint import pformat
-from queue import Empty, Full, Queue
+from queue import Empty, Queue
 from typing import Any
 
 import draccus
@@ -32,7 +32,14 @@ from lerobot.robots import make_robot_from_config
 from lerobot.utils.import_utils import register_third_party_plugins
 
 from .configs import RobotClientConfig, crossfade
-from .helpers import RawObservation, TimedAction, TimedObservation, get_logger
+from .field_defaults import use_field_defaults
+from .helpers import (
+    RawObservation,
+    TimedAction,
+    TimedObservation,
+    get_logger,
+    visualize_action_queue_size,
+)
 from .policy.groot_zmq import (
     GR00TZMQClient,
     build_groot_n16_observation,
@@ -89,15 +96,24 @@ class RobotClient:
         self.shutdown_event = threading.Event()
         self.latest_action_lock = threading.Lock()
         self.latest_action = -1
+        # The last action taken from the queue; None before the first one.
+        self.last_action: torch.Tensor | None = None
+        # Where and at which step the last chunk that met an empty queue took over (see _aggregate_action_queues).
+        self.restart_from: torch.Tensor | None = None
+        self.restart_step = -1
         self.action_chunk_size = -1
         self._chunk_size_threshold = config.chunk_size_threshold
 
         self.action_queue = Queue()
-        self.remote_observation_queue = Queue(maxsize=1)
+        self.action_queue_size: list[int] = []  # filled with --debug_visualize_queue_size
         self.action_queue_lock = threading.Lock()
         self.start_barrier = threading.Barrier(2)
-        self.must_go = threading.Event()
-        self.must_go.set()
+        # Set by the control loop while the queue is down to the threshold, cleared when an observation is read.
+        self.observation_due = threading.Event()
+        # Set by the control loop after every step (see _wait_until_observation_due).
+        self.step_done = threading.Event()
+        # Held while the robot is read, so that stop() does not disconnect it meanwhile.
+        self.robot_read_lock = threading.Lock()
 
     @property
     def running(self):
@@ -124,7 +140,8 @@ class RobotClient:
 
     def stop(self):
         self.shutdown_event.set()
-        self.robot.disconnect()
+        with self.robot_read_lock:
+            self.robot.disconnect()
         if self.remote_client is not None:
             self.remote_client.close()
             self.remote_client = None
@@ -134,7 +151,12 @@ class RobotClient:
         incoming_actions: list[TimedAction],
         aggregate_fn: Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None = None,
     ):
-        """Merge a new chunk into the queue; the two actions after the executed one are kept."""
+        """Merge a new chunk into the queue; the two actions after the executed one are kept.
+
+        A chunk that meets no queued action to merge with (the queue ran empty) takes over from the
+        last action within --restart_blend_steps steps instead of jumping to its own. A further chunk
+        that arrives during these steps follows the same ramp.
+        """
         if aggregate_fn is None:
 
             def aggregate_fn(x1, x2):
@@ -169,18 +191,28 @@ class RobotClient:
             ramp_steps = min(self.config.crossfade_steps, overlap_count) or overlap_count
             overlap_index = 0
 
+            if overlap_count == 0:
+                kept = list(future_action_queue.queue)
+                self.restart_from = kept[-1].get_action() if kept else self.last_action
+                self.restart_step = kept[-1].get_timestep() if kept else latest_action
+
             for new_action in incoming_actions:
                 timestep = new_action.get_timestep()
                 if timestep <= latest_action or timestep in protected_timesteps:
                     continue
 
-                if timestep not in current_action_queue:
+                in_queue = timestep in current_action_queue
+                overlap_index += in_queue
+                restart_weight = (timestep - self.restart_step) / (self.config.restart_blend_steps + 1)
+                restarting = self.restart_from is not None and restart_weight < 1
+                if not in_queue and not restarting:
                     future_action_queue.put(new_action)
                     continue
 
-                old_action = current_action_queue[timestep]
-                overlap_index += 1
-                if aggregate_fn is crossfade:
+                old_action = current_action_queue.get(timestep)
+                if restarting:
+                    action = crossfade(self.restart_from, new_action.get_action(), restart_weight)
+                elif aggregate_fn is crossfade:
                     new_weight = min(1.0, overlap_index / (ramp_steps + 1))
                     action = crossfade(old_action, new_action.get_action(), new_weight)
                 else:
@@ -199,12 +231,15 @@ class RobotClient:
 
     def control_loop_action(self) -> dict[str, Any] | None:
         with self.action_queue_lock:
+            if self.config.debug_visualize_queue_size:
+                self.action_queue_size.append(self.action_queue.qsize())
             try:
                 timed_action = self.action_queue.get_nowait()
             except Empty:
                 return None
             with self.latest_action_lock:
                 self.latest_action = timed_action.get_timestep()
+            self.last_action = timed_action.get_action()
 
         action = self._action_tensor_to_action_dict(timed_action.get_action())
         return self.robot.send_action(action)
@@ -234,67 +269,66 @@ class RobotClient:
             client_device=self.config.client_device,
         )
 
-    def _put_latest_remote_observation(
-        self,
-        observation: TimedObservation,
-        remote_observation: dict[str, Any],
-    ) -> None:
-        """Keep only the newest observation, so the server never works on a stale one."""
-        try:
-            self.remote_observation_queue.put_nowait((observation, remote_observation))
-            return
-        except Full:
-            pass
+    def _mark_step_done(self) -> None:
+        """Control loop: the action of this step is sent; a due observation is to be read now."""
+        if self._ready_to_send_observation():
+            self.observation_due.set()
+        self.step_done.set()
 
-        try:
-            self.remote_observation_queue.get_nowait()
-        except Empty:
-            pass
-        self.remote_observation_queue.put_nowait((observation, remote_observation))
+    def _wait_until_observation_due(self) -> bool:
+        """Request thread: True right after a step if a chunk is due, False after 0.1 s without a step.
 
-    def control_loop_remote_observation(self, task: str) -> RawObservation | None:
-        try:
-            raw_observation: RawObservation = self.robot.get_observation()
-            raw_observation["task"] = task
+        An observation is read at that moment only. Its chunk starts at the last step sent: read
+        somewhere between two steps, it would be off by up to one step, and the robot jumps when it is
+        merged. A chunk that was due while the last request ran counts too: it is asked for at the next
+        step, although the queue is above the threshold again. The actions executed are newer that way.
+        """
+        self.step_done.clear()
+        if not self.step_done.wait(timeout=0.1) or not self.observation_due.is_set():
+            return False
+        self.observation_due.clear()
+        return True
 
+    def _read_observation(self, task: str) -> TimedObservation | None:
+        """Read the robot and the cameras (request thread); None when the client is stopping."""
+        with self.robot_read_lock:
+            if not self.running:
+                return None
+            # Taken before the read: the control loop goes on during it.
             with self.latest_action_lock:
                 latest_action = self.latest_action
-
-            observation = TimedObservation(
-                timestamp=time.time(),
-                observation=raw_observation,
-                timestep=max(latest_action, 0),
-            )
-
-            with self.action_queue_lock:
-                observation.must_go = self.must_go.is_set() and self.action_queue.empty()
-
-            remote_observation = self._build_remote_observation(raw_observation)
-            self._put_latest_remote_observation(observation, remote_observation)
-
-            if observation.must_go:
-                self.must_go.clear()
-
-            return raw_observation
-
-        except Exception as e:
-            self.logger.error(f"Error in {self.remote_backend_name} observation loop: {e}")
-            return None
+            timestamp = time.time()
+            raw_observation: RawObservation = self.robot.get_observation()
+        raw_observation["task"] = task
+        with self.action_queue_lock:
+            queue_empty = self.action_queue.empty()
+        return TimedObservation(
+            timestamp=timestamp,
+            observation=raw_observation,
+            timestep=max(latest_action, 0),
+            must_go=queue_empty,
+        )
 
     def receive_remote_actions(self):
-        """Send queued observations to the policy server and merge the returned chunks (receiver thread)."""
+        """Request thread: read an observation when a chunk is due, ask the policy server, merge the answer.
+
+        Reading waits for the cameras, so it is done here and never in the control loop.
+        """
         if self.remote_client is None:
             raise RuntimeError("Run RobotClient.start() before requesting actions.")
 
         self.start_barrier.wait()
 
         while self.running:
-            try:
-                observation, remote_observation = self.remote_observation_queue.get(timeout=0.1)
-            except Empty:
+            if not self._wait_until_observation_due():
                 continue
 
             try:
+                observation = self._read_observation(self.config.task)
+                if observation is None:
+                    break
+                remote_observation = self._build_remote_observation(observation.get_observation())
+
                 request_start = time.perf_counter()
                 action_dict = self.remote_client.get_action(remote_observation)
                 request_time = time.perf_counter() - request_start
@@ -302,7 +336,6 @@ class RobotClient:
                 timed_actions = self._convert_remote_actions(action_dict, observation)
                 self.action_chunk_size = max(self.action_chunk_size, len(timed_actions))
                 self._aggregate_action_queues(timed_actions, self.config.aggregate_fn)
-                self.must_go.set()
 
                 self.logger.debug(
                     f"{self.remote_backend_name} action request for obs #{observation.get_timestep()} "
@@ -310,19 +343,19 @@ class RobotClient:
                 )
 
             except Exception as e:
-                self.logger.error(f"Error in {self.remote_backend_name} action receiving loop: {e}")
+                self.logger.error(f"Error in {self.remote_backend_name} request loop: {e}")
+                self.shutdown_event.wait(self.config.environment_dt)
 
-    def control_loop(self, task: str) -> None:
-        """Execute queued actions and send observations at the configured rate (main thread)."""
+    def control_loop(self) -> None:
+        """Execute one queued action per turn at --fps (main thread). Nothing here waits for the
+        cameras or the policy server; with an empty queue the robot keeps its last target."""
         self.start_barrier.wait()
 
         while self.running:
             control_loop_start = time.perf_counter()
             if self.actions_available():
                 self.control_loop_action()
-
-            if self._ready_to_send_observation():
-                self.control_loop_remote_observation(task)
+            self._mark_step_done()
 
             time.sleep(max(0, self.config.environment_dt - (time.perf_counter() - control_loop_start)))
 
@@ -337,11 +370,13 @@ def async_client(cfg: RobotClientConfig):
         action_receiver_thread = threading.Thread(target=client.receive_remote_actions, daemon=True)
         action_receiver_thread.start()
         try:
-            client.control_loop(task=cfg.task)
+            client.control_loop()
         finally:
             client.stop()
             action_receiver_thread.join(timeout=1.0)
             client.logger.info("Client stopped")
+            if cfg.debug_visualize_queue_size:
+                visualize_action_queue_size(client.action_queue_size)
 
 
 def main() -> None:
@@ -349,5 +384,6 @@ def main() -> None:
     async_client()
 
 
-if __name__ == "__main__":
+if __name__ == "__main__":  # python -m ...: the old command
+    use_field_defaults()
     main()

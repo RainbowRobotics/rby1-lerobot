@@ -16,6 +16,7 @@ mkdir -p "$WORK"
 export PYTHONPATH="$HERE/fakes${PYTHONPATH:+:$PYTHONPATH}"
 export RBY1_FAKE_SUMMARY=1  # the fake prints per-robot command counts at exit
 export HF_HOME="$WORK/hf_home" HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1 WANDB_MODE=disabled
+export RBY1_ROBOT_CONFIG="$WORK/robot.yaml"  # not the one of this machine
 unset DISPLAY WAYLAND_DISPLAY
 
 python -c "import rby1_sdk; assert getattr(rby1_sdk, 'FAKE', False), rby1_sdk.__file__"

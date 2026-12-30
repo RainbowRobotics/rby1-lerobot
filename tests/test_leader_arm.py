@@ -109,6 +109,25 @@ def test_connect_works_on_model_m(monkeypatch) -> None:
     assert "power_on" in [call[0] for call in rby.CALL_LOG[n:]]
 
 
+@pytest.mark.parametrize("max_open", [1.0, 0.5])
+def test_gripper_max_open_scales_the_trigger(max_open) -> None:
+    leader = Rby1LeaderArm(Rby1LeaderArmConfig(**FAST, gripper_max_open=max_open))
+    leader.connect()
+    try:
+        leader._leader_arm.stop_control()  # the triggers below stay
+        for trigger, value in ((0.0, 0.0), (500.0, 0.5), (1000.0, 1.0), (1200.0, 1.0)):
+            leader._right_trigger = leader._left_trigger = trigger
+            action = leader.get_action()
+            assert action["right_gripper_0.pos"] == action["left_gripper_0.pos"] == value * max_open
+    finally:
+        leader.disconnect()
+
+
+def test_gripper_max_open_range() -> None:
+    with pytest.raises(ValueError, match="gripper_max_open"):
+        Rby1LeaderArmConfig(**FAST, gripper_max_open=0.0)
+
+
 def test_button_press_does_not_step_the_output() -> None:
     """The arm was pushed 1 rad off its hold target; pressing the button
     brings the output there at resync_speed, then the output follows the arm."""
