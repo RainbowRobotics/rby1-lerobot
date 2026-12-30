@@ -110,6 +110,8 @@ class RobotClient:
         self.start_barrier = threading.Barrier(2)
         # Set by the control loop while the queue is down to the threshold, cleared when an observation is read.
         self.observation_due = threading.Event()
+        # Set by the control loop after every step (see _wait_until_observation_due).
+        self.step_done = threading.Event()
         # Held while the robot is read, so that stop() does not disconnect it meanwhile.
         self.robot_read_lock = threading.Lock()
 
@@ -267,13 +269,22 @@ class RobotClient:
             client_device=self.config.client_device,
         )
 
-    def _wait_until_observation_due(self) -> bool:
-        """Request thread: True once a chunk is due, False after 0.1 s without that.
+    def _mark_step_done(self) -> None:
+        """Control loop: the action of this step is sent; a due observation is to be read now."""
+        if self._ready_to_send_observation():
+            self.observation_due.set()
+        self.step_done.set()
 
-        A chunk that was due while the last request ran counts too: it is asked for right after the
-        answer, although the queue is above the threshold again. The actions executed are newer that way.
+    def _wait_until_observation_due(self) -> bool:
+        """Request thread: True right after a step if a chunk is due, False after 0.1 s without a step.
+
+        An observation is read at that moment only. Its chunk starts at the last step sent: read
+        somewhere between two steps, it would be off by up to one step, and the robot jumps when it is
+        merged. A chunk that was due while the last request ran counts too: it is asked for at the next
+        step, although the queue is above the threshold again. The actions executed are newer that way.
         """
-        if not self._ready_to_send_observation() and not self.observation_due.wait(timeout=0.1):
+        self.step_done.clear()
+        if not self.step_done.wait(timeout=0.1) or not self.observation_due.is_set():
             return False
         self.observation_due.clear()
         return True
@@ -344,8 +355,7 @@ class RobotClient:
             control_loop_start = time.perf_counter()
             if self.actions_available():
                 self.control_loop_action()
-                if self._ready_to_send_observation():
-                    self.observation_due.set()
+            self._mark_step_done()
 
             time.sleep(max(0, self.config.environment_dt - (time.perf_counter() - control_loop_start)))
 

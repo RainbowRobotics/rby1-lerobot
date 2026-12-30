@@ -167,6 +167,27 @@ def test_the_next_observation_is_read_as_soon_as_an_answer_has_come(run_client, 
     assert min(left) <= threshold < max(left)
 
 
+def test_observations_are_read_right_after_a_step(run_client, monkeypatch) -> None:
+    """The chunk starts at the last step sent: read between two steps, it would be off by up to one step."""
+    client, _ = run_client(extra_latency_ms=40)
+    read, send, sent, gaps = client.robot.get_observation, client.robot.send_action, [], []
+
+    def timed_send(action):
+        result = send(action)
+        sent.append(time.perf_counter())
+        return result
+
+    def timed_read():
+        if sent:
+            gaps.append(time.perf_counter() - sent[-1])
+        return read()
+
+    monkeypatch.setattr(client.robot, "send_action", timed_send)
+    monkeypatch.setattr(client.robot, "get_observation", timed_read)
+    _wait(lambda: len(gaps) >= 30, timeout=10.0)
+    assert np.percentile(gaps, 80) < 0.3 / 60, gaps
+
+
 def test_empty_queue_holds_then_goes_on_with_the_next_step(run_client, monkeypatch) -> None:
     client, _ = run_client()
     steps, targets = [], []

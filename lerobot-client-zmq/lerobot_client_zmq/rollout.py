@@ -86,6 +86,8 @@ class ZMQRollout:
         self.action_chunk_size = -1
         # Set by the control loop while a chunk is due, cleared when the worker reads the observation for one.
         self.request_due = threading.Event()
+        # Set by the control loop after every policy step (see _wait_until_request_due).
+        self.step_done = threading.Event()
         # Held while the worker reads the robot; the ready pose, the return and the disconnect wait for it.
         self.robot_read_lock = threading.Lock()
         self.queue_size_history: list[int] = []
@@ -212,6 +214,15 @@ class ZMQRollout:
                 merged = [a for a in self.action_queue if a.timestep > last]
             self.action_queue = deque(sorted(merged, key=lambda a: a.timestep))
 
+    def _wait_until_request_due(self) -> bool:
+        """Worker thread: True right after a policy step if a chunk is due, False after 0.1 s without a step.
+
+        An observation is read at that moment only. Its chunk starts at the last step sent: read somewhere
+        between two steps, it would be off by up to one step, and the hands jump when it is merged.
+        """
+        self.step_done.clear()
+        return self.step_done.wait(timeout=0.1) and self.request_due.is_set()
+
     def _capture_observation(self) -> tuple[int, TimedObservation, dict[str, Any]] | None:
         """Read the robot and the cameras (worker thread); None when paused or stopping.
 
@@ -243,7 +254,7 @@ class ZMQRollout:
         try:
             client = ZMQClient(self.cfg.server_address, self.cfg.zmq_timeout_ms)
             while not self.shutdown_event.is_set():
-                if not self.request_due.wait(timeout=0.1):
+                if not self._wait_until_request_due():
                     continue
                 captured = self._capture_observation()
                 if captured is None:
@@ -396,8 +407,10 @@ class ZMQRollout:
                     timer.tick(new_cycle=new_cycle)
                     with timer.section("action"):
                         self._dispatch(timer)
-                    if self.dispatch_allowed() and new_cycle and self._observation_due():
-                        self.request_due.set()
+                    if self.dispatch_allowed() and new_cycle:
+                        if self._observation_due():
+                            self.request_due.set()
+                        self.step_done.set()
                     if self.writer is not None:
                         self.writer.check()
                     timer.wait()

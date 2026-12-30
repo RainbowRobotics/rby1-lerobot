@@ -172,3 +172,26 @@ def test_the_next_observation_is_read_as_soon_as_an_answer_has_come(running, mon
     monkeypatch.setattr(rollout.robot, "get_observation", counted_read)
     _wait(lambda: len(left) >= 6)
     assert max(left) > 32 and min(left) <= 32
+
+
+def test_observations_are_read_right_after_a_step(running, monkeypatch) -> None:
+    """The chunk starts at the last step sent: read between two steps, it would be off by up to one step."""
+    rollout, server, _ = running
+    server.delay = 0.115  # answers come half-way between two steps
+    _wait(lambda: rollout.robot is not None and rollout._has_sent_action)
+    read, send, sent, gaps = rollout.robot.get_observation, rollout.robot.send_action, [], []
+
+    def timed_send(action):
+        result = send(action)
+        sent.append(time.perf_counter())
+        return result
+
+    def timed_read():
+        if sent:
+            gaps.append(time.perf_counter() - sent[-1])
+        return read()
+
+    monkeypatch.setattr(rollout.robot, "send_action", timed_send)
+    monkeypatch.setattr(rollout.robot, "get_observation", timed_read)
+    _wait(lambda: len(gaps) >= 20)
+    assert np.percentile(gaps, 80) < 0.3 / 30, gaps

@@ -153,6 +153,9 @@ class RolloutTests(unittest.TestCase):
             rollout.request_due.clear() or (rollout._generation, SimpleNamespace(timestamp=0, timestep=0), next(payloads))
         )
         rollout.request_due.set()
+        steps = threading.Thread(  # stands for the control loop
+            target=lambda: [rollout.step_done.set() for _ in iter(lambda: rollout.shutdown_event.wait(0.01), True)], daemon=True)
+        steps.start()
         with patch("lerobot_client_zmq.rollout.ZMQClient", return_value=transport):
             worker = threading.Thread(target=rollout._inference_worker, daemon=True)
             worker.start()

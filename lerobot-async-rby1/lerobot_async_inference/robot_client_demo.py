@@ -750,10 +750,10 @@ class DemoPi05RobotClient(RobotClient):
             control_loop_start = time.perf_counter()
             recorder = self.recorder
 
-            if not self._is_control_blocked() and self.actions_available():
-                self.control_loop_action(recorder)
-                if self._ready_to_send_observation():
-                    self.observation_due.set()
+            if not self._is_control_blocked():
+                if self.actions_available():
+                    self.control_loop_action(recorder)
+                self._mark_step_done()
 
             if recorder is not None:
                 recorder.tick(control_loop_start, self._is_control_blocked())
