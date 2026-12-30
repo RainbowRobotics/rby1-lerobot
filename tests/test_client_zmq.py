@@ -129,3 +129,46 @@ def test_pause_moves_to_the_ready_pose_and_resume_goes_on(running, monkeypatch) 
     _wait(lambda: rollout.robot._robot.n_stream_commands > streamed + 5)
     assert len(server.observations()) > asked
     assert _yaw_rate(rollout.robot) == pytest.approx(0.5)
+
+
+def test_the_command_rate_holds_with_slow_cameras_and_a_slow_server(running, monkeypatch) -> None:
+    """Neither the read of an observation nor the answer of the server may hold back the control loop."""
+    rollout, server, _ = running
+    _wait(lambda: rollout.robot is not None and rollout._has_sent_action)
+    robot = rollout.robot
+    read, send = robot.get_observation, robot.send_action
+    readers, sent = set(), []
+
+    def slow_read():
+        readers.add(threading.current_thread().name)
+        time.sleep(0.1)  # three control steps
+        return read()
+
+    def timed_send(action):
+        sent.append(time.perf_counter())
+        return send(action)
+
+    monkeypatch.setattr(robot, "get_observation", slow_read)
+    monkeypatch.setattr(robot, "send_action", timed_send)
+    server.delay = 0.3
+    time.sleep(3.0)
+    steps = np.diff(sent)
+    assert readers == {"zmq-inference"}
+    assert np.mean(steps) == pytest.approx(1 / 30, rel=0.05)
+    assert np.percentile(steps, 95) < 0.05
+
+
+def test_the_next_observation_is_read_as_soon_as_an_answer_has_come(running, monkeypatch) -> None:
+    """A chunk that is due during a request is asked for again right after it, as before the split."""
+    rollout, server, _ = running
+    server.delay = 0.1  # 3 of 40 steps: about 35 are left after an answer, more than the threshold (0.8: 32)
+    _wait(lambda: len(server.observations()) >= 2)
+    read, left = rollout.robot.get_observation, []
+
+    def counted_read():
+        left.append(rollout._action_queue_size())
+        return read()
+
+    monkeypatch.setattr(rollout.robot, "get_observation", counted_read)
+    _wait(lambda: len(left) >= 6)
+    assert max(left) > 32 and min(left) <= 32

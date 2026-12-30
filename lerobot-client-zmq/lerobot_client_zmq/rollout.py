@@ -8,7 +8,6 @@ import threading
 import time
 import tty
 from collections import deque
-from queue import Empty, Full, Queue
 from typing import Any
 
 import torch
@@ -76,11 +75,12 @@ class ZMQRollout:
         self._ready_succeeded = False
         self._terminal_fd: int | None = None
         self._terminal_attrs: list | None = None
-        self.remote_observation_queue: Queue[tuple[int, TimedObservation, dict[str, Any]]] = Queue(maxsize=1)
         self.latest_action = -1
         self.action_chunk_size = -1
-        self.must_go = threading.Event()
-        self.must_go.set()
+        # Set by the control loop while a chunk is due, cleared when the worker reads the observation for one.
+        self.request_due = threading.Event()
+        # Held while the worker reads the robot; the ready pose, the return and the disconnect wait for it.
+        self.robot_read_lock = threading.Lock()
         self.queue_size_history: list[int] = []
         self.interpolator = ActionInterpolator(multiplier=cfg.interpolation_multiplier)
         self._active_action: TimedAction | None = None
@@ -101,18 +101,10 @@ class ZMQRollout:
             self._active_action = None
             self.action_chunk_size = -1
             self.interpolator.reset()
-            while True:
-                try:
-                    self.remote_observation_queue.get_nowait()
-                except Empty:
-                    break
-            if paused:
-                self.must_go.clear()
-            else:
-                self.must_go.set()
+            self.request_due.clear()
 
     def _pause_and_ready(self) -> None:
-        """Move on the control thread, never concurrently with policy send_action."""
+        """Move on the control thread, never concurrently with policy send_action or an observation."""
         if self._paused and self._ready_succeeded:
             return
         self._invalidate_policy(paused=True)
@@ -124,7 +116,8 @@ class ZMQRollout:
             if not callable(ready):
                 raise RuntimeError("Robot does not expose move_to_ready_pose()")
             logger.info("Moving to robot ready pose")
-            result = ready()
+            with self.robot_read_lock:
+                result = ready()
             if result is False:
                 raise RuntimeError("Robot reported ready-pose failure")
             self._ready_succeeded = True
@@ -209,43 +202,43 @@ class ZMQRollout:
                 merged = [a for a in self.action_queue if a.timestep > last]
             self.action_queue = deque(sorted(merged, key=lambda a: a.timestep))
 
-    def _publish_latest_observation(self, observation: TimedObservation, payload: dict[str, Any]) -> None:
-        item = (self._generation, observation, payload)
-        try:
-            self.remote_observation_queue.put_nowait(item)
-        except Full:
-            try:
-                self.remote_observation_queue.get_nowait()
-            except Empty:
-                pass
-            self.remote_observation_queue.put_nowait(item)
+    def _capture_observation(self) -> tuple[int, TimedObservation, dict[str, Any]] | None:
+        """Read the robot and the cameras (worker thread); None when paused or stopping.
 
-    def _capture_observation(self) -> None:
-        raw = self.robot.get_observation()
+        This waits for the cameras' next frames, so it must never be called in the control loop.
+        """
+        with self.robot_read_lock:
+            with self.action_lock:
+                self.request_due.clear()
+                generation = self._generation
+                if not self._accept_generation(generation):
+                    return None
+                # Taken before the read: the control loop goes on during it.
+                latest = self.latest_action
+                size = len(self.action_queue)
+            timestamp = time.time()
+            raw = self.robot.get_observation()
         raw["task"] = self.cfg.task
-        with self.action_lock:
-            latest = self.latest_action
-            size = len(self.action_queue)
-            must_go = self.must_go.is_set() and size == 0
-        observation = TimedObservation(timestamp=time.time(), timestep=max(latest, 0),
-                                       observation=raw, must_go=must_go)
+        observation = TimedObservation(timestamp=timestamp, timestep=max(latest, 0),
+                                       observation=raw, must_go=size == 0)
         assert self.writer is not None
         self.writer.observation(timestamp=observation.timestamp, timestep=observation.timestep,
-                                latest_action=latest, queue_size=size, must_go=must_go, raw_observation=raw)
-        payload = self.adapter.build_observation(raw)
-        self._publish_latest_observation(observation, payload)
-        if must_go:
-            self.must_go.clear()
+                                latest_action=latest, queue_size=size, must_go=observation.must_go,
+                                raw_observation=raw)
+        return generation, observation, self.adapter.build_observation(raw)
 
     def _inference_worker(self) -> None:
+        """Read an observation when a chunk is due, ask the policy server and merge its answer."""
         client = None
         try:
             client = ZMQClient(self.cfg.server_address, self.cfg.zmq_timeout_ms)
             while not self.shutdown_event.is_set():
-                try:
-                    generation, observation, payload = self.remote_observation_queue.get(timeout=0.1)
-                except Empty:
+                if not self.request_due.wait(timeout=0.1):
                     continue
+                captured = self._capture_observation()
+                if captured is None:
+                    continue
+                generation, observation, payload = captured
                 if not self._accept_generation(generation):
                     continue
                 started = time.perf_counter()
@@ -278,13 +271,12 @@ class ZMQRollout:
                             continue
                         self._merge_actions(actions)
                         self.action_chunk_size = max(self.action_chunk_size, len(actions))
-                        self.must_go.set()
                     logger.debug("ZMQ: received %d actions for observation #%d (%.1fms)",
                                  len(actions), observation.timestep, elapsed_ms)
         except Exception as exc:
             self.worker_error = exc
             self.shutdown_event.set()
-            logger.exception("ZMQ inference worker failed")
+            logger.exception("Reading the observation or asking the policy server failed")
         finally:
             if client is not None:
                 client.close()
@@ -390,8 +382,7 @@ class ZMQRollout:
                     with timer.section("action"):
                         self._dispatch(timer)
                     if self.dispatch_allowed() and new_cycle and self._observation_due():
-                        with timer.section("observation"):
-                            self._capture_observation()
+                        self.request_due.set()
                     if self.writer is not None:
                         self.writer.check()
                     timer.wait()
@@ -399,7 +390,7 @@ class ZMQRollout:
                 self._restore_keyboard()
                 timer.log_run_summary()
             if self.worker_error is not None:
-                raise RuntimeError("ZMQ inference worker failed") from self.worker_error
+                raise RuntimeError("Reading the observation or asking the policy server failed") from self.worker_error
         finally:
             self.stop()
 
@@ -413,9 +404,11 @@ class ZMQRollout:
                     except Exception:
                         logger.exception("Mobile hold failed; disconnecting robot")
                     if self.cfg.return_to_initial_position and not self._robot_command_failed:
-                        self._return_to_initial()
+                        with self.robot_read_lock:
+                            self._return_to_initial()
                 finally:
-                    self.robot.disconnect()
+                    with self.robot_read_lock:
+                        self.robot.disconnect()
                     logger.info("Robot disconnected")
         finally:
             if self.worker is not None:

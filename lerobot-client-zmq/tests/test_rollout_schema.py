@@ -53,15 +53,14 @@ class RolloutTests(unittest.TestCase):
         rollout.action_queue.extend(self.chunk(0))
         rollout._active_action = rollout.action_queue[0]
         rollout.interpolator = Mock()
-        rollout.remote_observation_queue.put_nowait((0, None, {}))
+        rollout.request_due.set()
         rollout._pause_and_ready()
         self.assertTrue(rollout._paused)
         self.assertTrue(rollout._ready_succeeded)
         self.assertFalse(rollout._accept_generation(0))
         self.assertFalse(rollout.action_queue)
         self.assertIsNone(rollout._active_action)
-        self.assertTrue(rollout.remote_observation_queue.empty())
-        self.assertFalse(rollout.must_go.is_set())
+        self.assertFalse(rollout.request_due.is_set())
         rollout.robot.hold.assert_called_once()
         rollout.robot.move_to_ready_pose.assert_called_once()
         rollout.interpolator.reset.assert_called_once()
@@ -72,8 +71,8 @@ class RolloutTests(unittest.TestCase):
         self.assertFalse(rollout._paused)
         self.assertFalse(rollout._accept_generation(paused_generation))
         self.assertTrue(rollout._accept_generation(rollout._generation))
-        self.assertTrue(rollout.must_go.is_set())
         self.assertFalse(rollout.action_queue)
+        self.assertTrue(rollout._observation_due())
 
     def test_ready_failure_blocks_resume_until_retry(self):
         rollout = self.rollout
@@ -110,7 +109,12 @@ class RolloutTests(unittest.TestCase):
 
         transport = Mock()
         transport.get_action.side_effect = delayed_reply
-        rollout.remote_observation_queue.put_nowait((0, None, {}))
+        # Stands for the robot: the second observation is the one after the resume.
+        payloads = iter([{}, {"fresh": True}])
+        rollout._capture_observation = lambda: (
+            rollout.request_due.clear() or (rollout._generation, SimpleNamespace(timestamp=0, timestep=0), next(payloads))
+        )
+        rollout.request_due.set()
         with patch("lerobot_client_zmq.rollout.ZMQClient", return_value=transport):
             worker = threading.Thread(target=rollout._inference_worker, daemon=True)
             worker.start()
@@ -118,7 +122,7 @@ class RolloutTests(unittest.TestCase):
                 self.assertTrue(entered.wait(2))
                 rollout._pause_and_ready()
                 rollout._resume_from_pause()
-                rollout.remote_observation_queue.put_nowait((rollout._generation, None, {"fresh": True}))
+                rollout.request_due.set()
                 release.set()
                 # The next request proves the old reply was rejected while
                 # still running, before shutdown could mask a regression.
@@ -134,6 +138,46 @@ class RolloutTests(unittest.TestCase):
         self.assertIsNone(rollout.worker_error)
         self.assertFalse(rollout.action_queue)
         rollout.writer.raw_action.assert_not_called()
+
+    def test_no_observation_is_read_while_paused(self):
+        rollout = self.rollout
+        rollout.robot = SimpleNamespace(get_observation=Mock())
+        rollout._invalidate_policy(paused=True)
+        self.assertIsNone(rollout._capture_observation())
+        rollout.robot.get_observation.assert_not_called()
+
+    def test_ready_pose_and_disconnect_wait_for_a_running_read(self):
+        rollout = self.rollout
+        rollout.writer = Mock()
+        reading, release, order = threading.Event(), threading.Event(), []
+
+        def get_observation():
+            reading.set()
+            self.assertTrue(release.wait(2))
+            order.append("read")
+            return {}
+
+        rollout.robot = SimpleNamespace(
+            get_observation=get_observation, is_connected=True,
+            move_to_ready_pose=lambda: order.append("ready"), disconnect=lambda: order.append("disconnect"))
+        rollout.adapter.build_observation = Mock(return_value={})
+        for move, name in ((rollout._pause_and_ready, "ready"), (rollout.stop, "disconnect")):
+            with self.subTest(name):
+                order.clear()
+                reading.clear()
+                release.clear()
+                rollout._resume_from_pause()
+                reader = threading.Thread(target=rollout._capture_observation, daemon=True)
+                reader.start()
+                self.assertTrue(reading.wait(2))
+                mover = threading.Thread(target=move, daemon=True)
+                mover.start()
+                mover.join(0.05)
+                self.assertEqual(order, [])
+                release.set()
+                reader.join(2)
+                mover.join(2)
+                self.assertEqual(order, ["read", name])
 
     def test_reject_wrong_fps_and_initial_return(self):
         with self.assertRaises(ValueError):

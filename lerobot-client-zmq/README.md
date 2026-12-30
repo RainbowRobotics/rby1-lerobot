@@ -159,6 +159,16 @@ Default settings:
 
 Initial-position return is not supported when using dataset metadata.
 
+### Control Rate
+
+The control loop only sends actions, at `fps`. A separate thread reads the observation when a chunk
+is due (the queue is down to `chunk_size_threshold` of a chunk), right before it asks the policy
+server, so neither the cameras nor a slow answer hold back the control loop.
+
+The answer has to come before the queue is empty: with a chunk of 40 actions, reading and answering
+together may take about 660 ms at `fps` 30 and 330 ms at 60 (half a chunk). Later than that, the
+robot holds its last pose until the answer arrives.
+
 ### Action Chunk Aggregation
 
 The client uses timestep-based action chunk aggregation.
