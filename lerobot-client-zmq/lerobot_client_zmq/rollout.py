@@ -21,7 +21,13 @@ from lerobot.utils.import_utils import register_third_party_plugins
 
 from .config import RobotClientConfig
 from .feature_schema import FeatureSchema
-from .helpers import TimedAction, TimedObservation, visualize_action_queue_size
+from .helpers import (
+    TimedAction,
+    TimedObservation,
+    nearest_rotation_vectors,
+    rotation_vector_groups,
+    visualize_action_queue_size,
+)
 from .log_writer import RunLogWriter
 from .policy_adapter.base import BasePolicyAdapter
 from .policy_adapter.groot_n16_adapter import GrootN16Adapter
@@ -55,6 +61,7 @@ class ZMQRollout:
             right_wrist_camera_key=cfg.right_wrist_camera_key,
             schema=schema,
         )
+        self._rotation_groups = rotation_vector_groups(self.adapter.action_names)
         if cfg.return_to_initial_position and not self.adapter.supports_initial_return:
             raise ValueError("Initial-position return is not supported by this schema")
         logger.info("Policy schema: state=%d, action=%d, source=%s", self.adapter.state_dim,
@@ -84,6 +91,7 @@ class ZMQRollout:
         self.queue_size_history: list[int] = []
         self.interpolator = ActionInterpolator(multiplier=cfg.interpolation_multiplier)
         self._active_action: TimedAction | None = None
+        self._interpolated_to: torch.Tensor | None = None  # the last action given to the interpolator
 
     def dispatch_allowed(self) -> bool:
         return not self.shutdown_event.is_set() and self.worker_error is None
@@ -195,8 +203,10 @@ class ZMQRollout:
                 if action.timestep <= last or action.timestep in protected:
                     continue
                 if action.timestep in existing:
+                    old = existing[action.timestep]
+                    new = nearest_rotation_vectors(action.action, old, self._rotation_groups)
                     action = TimedAction(timestamp=action.timestamp, timestep=action.timestep,
-                                         action=self.cfg.aggregate_fn(existing[action.timestep], action.action))
+                                         action=self.cfg.aggregate_fn(old, new))
                 merged.append(action)
             if not merged:
                 merged = [a for a in self.action_queue if a.timestep > last]
@@ -301,7 +311,12 @@ class ZMQRollout:
                 self._hold_mobile_base()
                 timer.note_starved_tick()
                 return False
-            self.interpolator.add(self._active_action.action.detach().cpu())
+            action = self._active_action.action.detach().cpu()
+            if self.interpolator.enabled:
+                if self._interpolated_to is not None:
+                    action = nearest_rotation_vectors(action, self._interpolated_to, self._rotation_groups)
+                self._interpolated_to = action
+            self.interpolator.add(action)
         predicted = self.interpolator.get()
         if predicted is None or self._active_action is None:
             self._hold_mobile_base()

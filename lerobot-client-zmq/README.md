@@ -185,3 +185,6 @@ Default aggregation:
 ```python
 action = 0.2 * old_action + 0.8 * new_action
 ```
+
+End-effector orientations (`.wx`, `.wy`, `.wz`) are averaged as orientations: near 180 degrees the
+same orientation can be written with either sign, and the new one takes the sign closest to the old.

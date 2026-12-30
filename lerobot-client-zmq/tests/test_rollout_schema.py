@@ -1,4 +1,5 @@
 """Offline queue and mobile-hold checks (requires installed LeRobot)."""
+import math
 from pathlib import Path
 from types import SimpleNamespace
 import threading
@@ -31,6 +32,43 @@ class RolloutTests(unittest.TestCase):
         self.assertEqual([x.timestep for x in self.rollout.action_queue], list(range(5,44)))
         self.assertEqual(float(self.rollout.action_queue[0].action[0]), 0)
         self.assertEqual(float(self.rollout.action_queue[5].action[0]), 1)
+
+    def hand_turned(self, degrees):
+        """A row with the right hand turned about x, written with an angle up to 180 deg as the policy does."""
+        action = torch.zeros(31)
+        action[self.rollout.adapter.action_names.index("right_ee.wx")] = math.remainder(math.radians(degrees), math.tau)
+        return action
+
+    def assert_turned(self, action, degrees):
+        angle = float(action[self.rollout.adapter.action_names.index("right_ee.wx")])
+        self.assertAlmostEqual(math.degrees(math.remainder(angle - math.radians(degrees), math.tau)), 0, places=3)
+
+    def test_orientations_near_180_degrees_are_averaged_as_orientations(self):
+        rollout = ZMQRollout(RobotClientConfig(robot=None, meta_path=str(META), aggregate_fn_name='weighted_average'))
+        for old, new, expected in ((179, 181, 180.6), (181, 179, 179.4), (170, 175, 174), (-170, -175, -174)):
+            with self.subTest(old=old, new=new):
+                rollout.action_queue.clear()
+                rollout.action_queue.append(TimedAction(0, 5, self.hand_turned(old)))
+                rollout._merge_actions([TimedAction(0, 5, self.hand_turned(new))])
+                self.assert_turned(rollout.action_queue[0].action, expected)
+
+    def test_other_values_are_averaged_exactly_as_before(self):
+        rollout = ZMQRollout(RobotClientConfig(robot=None, meta_path=str(META), aggregate_fn_name='weighted_average'))
+        old, new = torch.rand(2, 31).unbind()
+        rollout.action_queue.append(TimedAction(0, 5, old))
+        rollout._merge_actions([TimedAction(0, 5, new)])
+        self.assertTrue(torch.equal(rollout.action_queue[0].action, 0.2 * old + 0.8 * new))
+
+    def test_the_command_between_two_actions_is_between_their_orientations(self):
+        rollout = ZMQRollout(RobotClientConfig(robot=None, meta_path=str(META), interpolation_multiplier=2))
+        rollout.robot, rollout.writer, sent = Mock(), Mock(), []
+        rollout.adapter.to_robot_action = lambda action: sent.append(action) or {}
+        rollout.action_queue.extend(TimedAction(0, i, self.hand_turned(d)) for i, d in enumerate((178, 182, 184)))
+        for _ in range(5):
+            rollout._dispatch(Mock())
+        self.assertEqual(len(sent), 5)
+        for action, degrees in zip(sent, (178, 180, 182, 183, 184), strict=True):
+            self.assert_turned(action, degrees)
 
     def test_starved_queue_no_guard_skip(self):
         self.rollout.latest_action = 9
